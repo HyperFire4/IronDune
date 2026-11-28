@@ -1,0 +1,43 @@
+import { useEffect, useRef, useState } from 'react';
+import { useMatchInit } from '../network/matchStore';
+import { Hud } from './Hud';
+
+/** Hosts the Phaser canvas and lays the React HUD over it. */
+export function MatchScreen() {
+  const init = useMatchInit();
+  const host = useRef<HTMLDivElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const ready0 = Boolean(init);
+
+  useEffect(() => {
+    if (!ready0 || !host.current) return;
+    let cancelled = false;
+    let destroy: (() => void) | undefined;
+    import('../game/mountBattle')
+      .then((m) => m.mountBattle(host.current!))
+      .then((h) => {
+        if (cancelled) h.destroy();
+        else {
+          destroy = h.destroy;
+          setReady(true);
+        }
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not start the battlefield.'));
+    return () => {
+      cancelled = true;
+      destroy?.();
+    };
+  }, [ready0]);
+
+  return (
+    <main className="battle" data-map={init?.mapId ?? 'desert'}>
+      <div className="battle__sky" aria-hidden="true" />
+      <div className="battle__canvas" ref={host} />
+      {!ready && !error && <p className="battle__loading">Loading the battlefield</p>}
+      {error && <p className="battle__loading">Could not start the battlefield: {error}</p>}
+      <div className="battle__vignette" aria-hidden="true" />
+      {ready && <Hud />}
+    </main>
+  );
+}

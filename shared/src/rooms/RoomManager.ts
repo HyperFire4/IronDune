@@ -1,0 +1,430 @@
+import {
+  BOT_NAMES, DEFAULT_SETTINGS, LIMITS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
+} from '../constants';
+import {
+  applySettingsPatch, checkStart, combatants, pickTeam, reconcileTeams, roomCapacity,
+  sanitizeName, teamCounts,
+} from '../gameRules/lobby';
+import type { ClientMessage, ErrorCode, ServerMessage } from '../protocol/messages';
+import { BotBrain } from '../match/bot';
+import { Match } from '../match/Match';
+import type { PlayerInfo, PlayerRole, RoomSettings, RoomSnapshot, RoomStatus } from '../types';
+
+export type SendFn = (connId: string, msg: ServerMessage) => void;
+
+interface Room {
+  code: string;
+  hostId: string;
+  status: RoomStatus;
+  settings: RoomSettings;
+  players: PlayerInfo[];
+  /** playerId -> connection id. Bots have no connection. */
+  conns: Map<string, string>;
+  match: Match | null;
+  brains: Map<string, BotBrain>;
+  sendAcc: number;
+  pending: boolean;
+}
+
+interface Session {
+  roomCode: string;
+  playerId: string;
+}
+
+type Msg<T extends ClientMessage['type']> = Extract<ClientMessage, { type: T }>;
+
+/**
+ * Authoritative room state. It knows nothing about sockets: it receives messages
+ * and calls `send`. The Node server plugs Socket.IO into it; the browser's offline
+ * "vs bot" mode plugs a direct function call into it. Same rules either way.
+ */
+export class RoomManager {
+  private readonly rooms = new Map<string, Room>();
+  private readonly sessions = new Map<string, Session>();
+  private idCounter = 0;
+
+  constructor(
+    private readonly send: SendFn,
+    private readonly random: () => number = Math.random,
+  ) {}
+
+  get roomCount(): number {
+    return this.rooms.size;
+  }
+
+  handle(connId: string, msg: ClientMessage): void {
+    switch (msg.type) {
+      case 'create': return this.onCreate(connId, msg);
+      case 'join': return this.onJoin(connId, msg);
+      case 'leave': return this.onLeave(connId);
+      case 'setReady': return this.onSetReady(connId, msg);
+      case 'setTeam': return this.onSetTeam(connId, msg);
+      case 'updateSettings': return this.onUpdateSettings(connId, msg);
+      case 'addBot': return this.onAddBot(connId, msg);
+      case 'removeBot': return this.onRemoveBot(connId, msg);
+      case 'kick': return this.onKick(connId, msg);
+      case 'startMatch': return this.onStartMatch(connId);
+      case 'returnToLobby': return this.onReturnToLobby(connId);
+      case 'input': return this.onInput(connId, msg);
+      case 'endTurn': return this.onEndTurn(connId);
+    }
+  }
+
+  /** Call when a connection drops. */
+  disconnect(connId: string): void {
+    this.removeConn(connId);
+  }
+
+  // ---------------------------------------------------------------- handlers
+
+  private onCreate(connId: string, msg: Msg<'create'>): void {
+    if (this.sessions.has(connId)) {
+      return this.err(connId, 'already_in_room', 'Leave your current room first.');
+    }
+    const room: Room = {
+      code: this.newCode(),
+      hostId: '',
+      status: 'lobby',
+      settings: applySettingsPatch(DEFAULT_SETTINGS, msg.settings ?? {}),
+      players: [],
+      conns: new Map(),
+      match: null,
+      brains: new Map(),
+      sendAcc: 0,
+      pending: false,
+    };
+    const host = this.addHuman(room, connId, msg.name, 'player');
+    room.hostId = host.id;
+    this.rooms.set(room.code, room);
+    if (msg.withBot) this.addBot(room);
+    this.send(connId, { type: 'joined', playerId: host.id, room: this.snapshot(room) });
+  }
+
+  private onJoin(connId: string, msg: Msg<'join'>): void {
+    if (this.sessions.has(connId)) {
+      return this.err(connId, 'already_in_room', 'Leave your current room first.');
+    }
+    const room = this.rooms.get(msg.code.trim().toUpperCase());
+    if (!room) return this.err(connId, 'not_found', 'No room with that code. Check it and try again.');
+
+    let role: PlayerRole;
+    if (room.status === 'lobby') {
+      if (combatants(room.players).length >= roomCapacity(room.settings)) {
+        return this.err(connId, 'room_full', 'That room is full.');
+      }
+      role = 'player';
+    } else {
+      // Matches in progress never gain combatants: late joiners watch.
+      const spectators = room.players.filter((p) => p.role === 'spectator').length;
+      if (spectators >= LIMITS.maxSpectators) {
+        return this.err(connId, 'room_full', 'That match has no spectator seats left.');
+      }
+      role = 'spectator';
+    }
+    const player = this.addHuman(room, connId, msg.name, role);
+    if (room.match) {
+      this.send(connId, { type: 'matchInit', init: room.match.init });
+      this.send(connId, { type: 'match', state: room.match.snapshot() });
+    }
+    this.send(connId, { type: 'joined', playerId: player.id, room: this.snapshot(room) });
+    this.broadcast(room, connId);
+  }
+
+  private onLeave(connId: string): void {
+    if (!this.sessions.has(connId)) return;
+    this.removeConn(connId);
+    this.send(connId, { type: 'left', reason: 'left' });
+  }
+
+  private onSetReady(connId: string, msg: Msg<'setReady'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (room.status !== 'lobby' || me.role !== 'player') {
+      return this.err(connId, 'bad_state', 'You can only get ready in the lobby.');
+    }
+    me.ready = msg.ready;
+    this.broadcast(room);
+  }
+
+  private onSetTeam(connId: string, msg: Msg<'setTeam'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (room.status !== 'lobby' || room.settings.mode !== 'team' || me.role !== 'player') {
+      return this.err(connId, 'bad_state', 'Teams can only be changed in the lobby of a team game.');
+    }
+    if (me.team === msg.team) return;
+    if (teamCounts(room.players)[msg.team] >= room.settings.teamSizes[msg.team]) {
+      return this.err(connId, 'team_full', 'That team is full.');
+    }
+    me.team = msg.team;
+    if (me.id !== room.hostId) me.ready = false;
+    this.broadcast(room);
+  }
+
+  private onUpdateSettings(connId: string, msg: Msg<'updateSettings'>): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.status !== 'lobby') {
+      return this.err(connId, 'bad_state', 'Settings are locked while a match is running.');
+    }
+    const next = applySettingsPatch(room.settings, msg.settings);
+    if (JSON.stringify(next) === JSON.stringify(room.settings)) return;
+    if (combatants(room.players).length > roomCapacity(next)) {
+      return this.err(connId, 'too_many_players', 'Too many players for that size. Remove someone first.');
+    }
+    const trial = room.players.map((p) => ({ ...p }));
+    if (!reconcileTeams(trial, next)) {
+      return this.err(connId, 'too_many_players', 'The players cannot fit into those teams.');
+    }
+    room.players = trial;
+    room.settings = next;
+    // Everyone re-confirms after the rules change.
+    for (const p of room.players) if (!p.isBot && p.id !== room.hostId) p.ready = false;
+    this.broadcast(room);
+  }
+
+  private onAddBot(connId: string, msg: Msg<'addBot'>): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.status !== 'lobby') return this.err(connId, 'bad_state', 'Bots can only be added in the lobby.');
+    if (!this.addBot(room, msg.team)) return this.err(connId, 'room_full', 'No free slots for another bot.');
+    this.broadcast(room);
+  }
+
+  private onRemoveBot(connId: string, msg: Msg<'removeBot'>): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.status !== 'lobby') return this.err(connId, 'bad_state', 'Bots can only be removed in the lobby.');
+    const bot = room.players.find((p) => p.id === msg.botId && p.isBot);
+    if (!bot) return this.err(connId, 'not_found', 'That bot is not in this room.');
+    room.players = room.players.filter((p) => p !== bot);
+    this.broadcast(room);
+  }
+
+  private onKick(connId: string, msg: Msg<'kick'>): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    const target = room.players.find((p) => p.id === msg.playerId);
+    if (!target || target.isBot || target.id === me.id) {
+      return this.err(connId, 'bad_request', 'You cannot remove that player.');
+    }
+    const targetConn = room.conns.get(target.id);
+    if (!targetConn) return;
+    this.removeConn(targetConn);
+    this.send(targetConn, { type: 'left', reason: 'kicked' });
+  }
+
+  private onStartMatch(connId: string): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.status !== 'lobby') return this.err(connId, 'bad_state', 'A match is already running.');
+    const check = checkStart(this.snapshot(room));
+    if (!check.ok) return this.err(connId, 'cannot_start', check.reason);
+    room.status = 'in-match';
+    room.match = new Match(
+      combatants(room.players).map((p) => ({ id: p.id, name: p.name, team: p.team, isBot: p.isBot })),
+      room.settings,
+      this.random,
+    );
+    room.brains.clear();
+    room.sendAcc = 0;
+    room.pending = false;
+    for (const c of room.conns.values()) {
+      this.send(c, { type: 'matchInit', init: room.match.init });
+      this.send(c, { type: 'match', state: room.match.snapshot() });
+    }
+    this.broadcast(room);
+  }
+
+  private onReturnToLobby(connId: string): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.status !== 'in-match') return;
+    room.status = 'lobby';
+    room.match = null;
+    room.brains.clear();
+    for (const p of room.players) if (!p.isBot) p.ready = false;
+    // Spectators get a seat if there is space, in the order they arrived.
+    for (const p of room.players) {
+      if (p.role !== 'spectator') continue;
+      if (combatants(room.players).length >= roomCapacity(room.settings)) break;
+      p.role = 'player';
+      p.team = pickTeam(room.players, room.settings);
+    }
+    this.broadcast(room);
+  }
+
+  private onInput(connId: string, msg: Msg<'input'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (!room.match || me.role !== 'player') return; // silently ignore: held keys can race a turn change
+    room.match.setMove(me.id, msg.move);
+  }
+
+  private onEndTurn(connId: string): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (!room.match || me.role !== 'player') return;
+    if (room.match.endTurn(me.id)) room.pending = true;
+  }
+
+  /**
+   * Advance every running match. The host calls this about 30 times a second
+   * with the real time elapsed since the previous call.
+   */
+  tick(dtMs: number): void {
+    const dt = Math.min(Math.max(dtMs, 0), 100) / 1000;
+    for (const room of this.rooms.values()) {
+      const match = room.match;
+      if (!match) continue;
+      for (const p of room.players) {
+        if (!p.isBot || p.role !== 'player') continue;
+        let brain = room.brains.get(p.id);
+        if (!brain) {
+          brain = new BotBrain(this.random);
+          room.brains.set(p.id, brain);
+        }
+        brain.update(match, p.id, dt);
+      }
+      if (match.tick(dt)) room.pending = true;
+      room.sendAcc += dt;
+      // Send quickly while things move, and at least once a second as a heartbeat.
+      if ((room.pending && room.sendAcc >= 0.066) || room.sendAcc >= 1) {
+        room.sendAcc = 0;
+        room.pending = false;
+        const state = match.snapshot();
+        for (const c of room.conns.values()) this.send(c, { type: 'match', state });
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------- helpers
+
+  private addHuman(room: Room, connId: string, rawName: string, role: PlayerRole): PlayerInfo {
+    const player: PlayerInfo = {
+      id: this.newId('p'),
+      name: this.uniqueName(room, sanitizeName(rawName)),
+      isBot: false,
+      role,
+      team: role === 'player' ? pickTeam(room.players, room.settings) : null,
+      ready: false,
+    };
+    room.players.push(player);
+    room.conns.set(player.id, connId);
+    this.sessions.set(connId, { roomCode: room.code, playerId: player.id });
+    return player;
+  }
+
+  private addBot(room: Room, preferredTeam?: 'blue' | 'red'): PlayerInfo | null {
+    if (combatants(room.players).length >= roomCapacity(room.settings)) return null;
+    const used = new Set(room.players.map((p) => p.name));
+    const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${room.players.length + 1}`;
+    const bot: PlayerInfo = {
+      id: this.newId('bot'),
+      name,
+      isBot: true,
+      role: 'player',
+      team: pickTeam(room.players, room.settings, preferredTeam),
+      ready: true,
+    };
+    room.players.push(bot);
+    return bot;
+  }
+
+  private removeConn(connId: string): void {
+    const session = this.sessions.get(connId);
+    if (!session) return;
+    this.sessions.delete(connId);
+    const room = this.rooms.get(session.roomCode);
+    if (!room) return;
+    room.conns.delete(session.playerId);
+    room.match?.removePlayer(session.playerId);
+    room.players = room.players.filter((p) => p.id !== session.playerId);
+
+    if (room.conns.size === 0) {
+      this.rooms.delete(room.code); // only bots left: nobody to play with
+      return;
+    }
+    if (room.hostId === session.playerId) {
+      const humans = room.players.filter((p) => !p.isBot);
+      room.hostId = (humans.find((p) => p.role === 'player') ?? humans[0]!).id;
+    }
+    this.broadcast(room);
+  }
+
+  private uniqueName(room: Room, name: string): string {
+    const taken = new Set(room.players.map((p) => p.name.toLowerCase()));
+    if (!taken.has(name.toLowerCase())) return name;
+    for (let n = 2; ; n += 1) {
+      const candidate = `${name.slice(0, 13)} ${n}`;
+      if (!taken.has(candidate.toLowerCase())) return candidate;
+    }
+  }
+
+  private ctx(connId: string): { room: Room; me: PlayerInfo } | null {
+    const s = this.sessions.get(connId);
+    const room = s && this.rooms.get(s.roomCode);
+    const me = room?.players.find((p) => p.id === s!.playerId);
+    if (!room || !me) {
+      this.err(connId, 'bad_state', 'You are not in a room.');
+      return null;
+    }
+    return { room, me };
+  }
+
+  private hostCtx(connId: string): { room: Room; me: PlayerInfo } | null {
+    const c = this.ctx(connId);
+    if (!c) return null;
+    if (c.room.hostId !== c.me.id) {
+      this.err(connId, 'not_host', 'Only the host can do that.');
+      return null;
+    }
+    return c;
+  }
+
+  private snapshot(room: Room): RoomSnapshot {
+    return {
+      code: room.code,
+      hostId: room.hostId,
+      status: room.status,
+      settings: { ...room.settings, teamSizes: { ...room.settings.teamSizes } },
+      players: room.players.map((p) => ({ ...p })),
+    };
+  }
+
+  private broadcast(room: Room, exceptConn?: string): void {
+    for (const connId of room.conns.values()) {
+      if (connId === exceptConn) continue;
+      this.send(connId, { type: 'room', room: this.snapshot(room) });
+    }
+  }
+
+  private err(connId: string, code: ErrorCode, message: string): void {
+    this.send(connId, { type: 'error', code, message });
+  }
+
+  private newId(prefix: string): string {
+    this.idCounter += 1;
+    return `${prefix}${this.idCounter.toString(36)}${Math.floor(this.random() * 1e6).toString(36)}`;
+  }
+
+  private newCode(): string {
+    for (;;) {
+      let code = '';
+      for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
+        code += ROOM_CODE_ALPHABET[Math.floor(this.random() * ROOM_CODE_ALPHABET.length)];
+      }
+      if (!this.rooms.has(code)) return code;
+    }
+  }
+}

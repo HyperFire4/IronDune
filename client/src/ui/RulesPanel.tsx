@@ -1,0 +1,77 @@
+import {
+  AMMO_PRESETS, LIMITS, MAPS, MAP_IDS, TEAM_IDS, TEAM_LABEL,
+  type ClientMessage, type RoomSettings, type SettingsPatch,
+} from '@irondune/shared';
+import { Segmented, Stepper, Toggle } from './controls';
+import { MapPreview } from './MapPreview';
+
+interface Props {
+  settings: RoomSettings;
+  editable: boolean;
+  send: (msg: ClientMessage) => void;
+}
+
+export function RulesPanel({ settings: s, editable, send }: Props) {
+  const set = (settings: SettingsPatch) => send({ type: 'updateSettings', settings });
+  const off = !editable;
+  return (
+    <section className="plate rules" aria-label="Match rules">
+      <h2 className="plate__title" style={{ marginBottom: 0 }}>Match rules</h2>
+      {off && <p className="hint" style={{ marginTop: -10 }}>Only the host can change these.</p>}
+
+      <div className="rule">
+        <span className="rule__label">Game mode</span>
+        <Segmented label="Game mode" value={s.mode} disabled={off} onChange={(mode) => set({ mode })}
+          options={[{ value: 'ffa', label: 'Free-for-all' }, { value: 'team', label: 'Team vs team' }]} />
+      </div>
+
+      <div className="rule">
+        <span className="rule__label">Battlefield</span>
+        <div className="maps" role="radiogroup" aria-label="Battlefield">
+          {MAP_IDS.map((id) => (
+            <button key={id} type="button" role="radio" className="map" aria-checked={s.mapId === id} disabled={off} onClick={() => set({ mapId: id })} title={MAPS[id].blurb}>
+              <MapPreview mapId={id} />
+              <span>{MAPS[id].name}</span>
+            </button>
+          ))}
+        </div>
+        <p className="hint" style={{ marginTop: 6 }}>{MAPS[s.mapId].blurb}</p>
+      </div>
+
+      {s.mode === 'ffa' ? (
+        <div className="rule">
+          <span className="rule__label">Players</span>
+          <Stepper label="players" value={s.maxPlayers} min={LIMITS.minPlayers} max={LIMITS.maxPlayers} disabled={off} onChange={(maxPlayers) => set({ maxPlayers })} />
+        </div>
+      ) : (
+        <div className="rule">
+          <span className="rule__label">Players per team</span>
+          <div className="stepper-pair">
+            {TEAM_IDS.map((t) => (
+              <div key={t} data-team={t}>
+                <span>{TEAM_LABEL[t]}</span>
+                <Stepper label={`${TEAM_LABEL[t]} players`} value={s.teamSizes[t]} min={LIMITS.minTeamSize} max={LIMITS.maxTeamSize} disabled={off}
+                  onChange={(n) => set({ teamSizes: { [t]: n } })} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="rule">
+        <span className="rule__label">Starting ammunition</span>
+        <Segmented label="Starting ammunition" value={s.ammoPreset} disabled={off} onChange={(ammoPreset) => set({ ammoPreset })}
+          options={(Object.keys(AMMO_PRESETS) as (keyof typeof AMMO_PRESETS)[]).map((k) => ({ value: k, label: AMMO_PRESETS[k].name }))} />
+        <p className="hint" style={{ marginTop: 6 }}>{AMMO_PRESETS[s.ammoPreset].blurb}</p>
+      </div>
+
+      <div className="rule">
+        <span className="rule__label">Turn timer</span>
+        <Segmented label="Turn timer" value={s.turnSeconds} disabled={off} onChange={(turnSeconds) => set({ turnSeconds })}
+          options={LIMITS.turnSecondsOptions.map((n) => ({ value: n, label: n === 0 ? 'No limit' : `${n}s` }))} />
+      </div>
+
+      <Toggle label="Wind" checked={s.wind} disabled={off} onChange={(wind) => set({ wind })} />
+    </section>
+  );
+}

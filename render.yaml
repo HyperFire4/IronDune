@@ -1,0 +1,14 @@
+# Render "Blueprint": New + > Blueprint, pick this repo. Free tier, no database needed yet.
+services:
+  - type: web
+    name: irondune-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm run start -w server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: CLIENT_ORIGIN
+        sync: false # you type it in the dashboard: https://YOUR-USERNAME.github.io

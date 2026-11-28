@@ -1,0 +1,60 @@
+import { sanitizeSettingsPatch } from '../gameRules/lobby';
+import { TEAM_IDS } from '../constants';
+import type { TeamId } from '../types';
+import type { ClientMessage } from './messages';
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown, max: number): string | null =>
+  typeof v === 'string' && v.length <= max ? v : null;
+const team = (v: unknown): TeamId | null =>
+  typeof v === 'string' && (TEAM_IDS as readonly string[]).includes(v) ? (v as TeamId) : null;
+
+/** Turns untrusted network input into a typed ClientMessage, or null if it is malformed. */
+export function parseClientMessage(raw: unknown): ClientMessage | null {
+  if (!isObj(raw) || typeof raw.type !== 'string') return null;
+  switch (raw.type) {
+    case 'create': {
+      const name = str(raw.name, 64);
+      if (name === null) return null;
+      return {
+        type: 'create',
+        name,
+        settings: sanitizeSettingsPatch(raw.settings),
+        withBot: raw.withBot === true,
+      };
+    }
+    case 'join': {
+      const name = str(raw.name, 64);
+      const code = str(raw.code, 16);
+      return name === null || code === null ? null : { type: 'join', code, name };
+    }
+    case 'leave':
+    case 'startMatch':
+    case 'returnToLobby':
+    case 'endTurn':
+      return { type: raw.type };
+    case 'input':
+      return raw.move === -1 || raw.move === 0 || raw.move === 1 ? { type: 'input', move: raw.move } : null;
+    case 'setReady':
+      return typeof raw.ready === 'boolean' ? { type: 'setReady', ready: raw.ready } : null;
+    case 'setTeam': {
+      const t = team(raw.team);
+      return t ? { type: 'setTeam', team: t } : null;
+    }
+    case 'updateSettings':
+      return { type: 'updateSettings', settings: sanitizeSettingsPatch(raw.settings) };
+    case 'addBot':
+      return { type: 'addBot', team: team(raw.team) ?? undefined };
+    case 'removeBot': {
+      const botId = str(raw.botId, 64);
+      return botId === null ? null : { type: 'removeBot', botId };
+    }
+    case 'kick': {
+      const playerId = str(raw.playerId, 64);
+      return playerId === null ? null : { type: 'kick', playerId };
+    }
+    default:
+      return null;
+  }
+}

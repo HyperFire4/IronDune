@@ -1,0 +1,131 @@
+import { useEffect, useState } from 'react';
+import { PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { matchStore, useMatchState } from '../network/matchStore';
+import { useSession } from '../state/session';
+import { Button } from './Button';
+import { Dialog } from './Dialog';
+
+function Meter({ label, value, max, tone }: { label: string; value: number; max: number; tone: 'hp' | 'fuel' }) {
+  const pct = Math.max(0, Math.min(1, value / max));
+  return (
+    <div className={`meter meter--${tone}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.round(value)}>
+      <span className="meter__label">{label}</span>
+      <span className="meter__track"><i style={{ width: `${pct * 100}%` }} /></span>
+      <span className="meter__value">{Math.round(value)}</span>
+    </div>
+  );
+}
+
+function WindGauge({ wind }: { wind: number }) {
+  const dir = wind === 0 ? 'calm' : wind > 0 ? 'right' : 'left';
+  return (
+    <div className="wind" aria-label={wind === 0 ? 'No wind' : `Wind ${Math.abs(wind)} to the ${dir}`}>
+      <span className="wind__label">Wind</span>
+      <svg viewBox="0 0 56 20" className="wind__arrow" style={{ transform: wind < 0 ? 'scaleX(-1)' : undefined, opacity: wind === 0 ? 0.35 : 1 }} aria-hidden="true">
+        <path d="M2 7h34V2l18 8-18 8v-5H2z" fill="currentColor" />
+      </svg>
+      <span className="wind__value">{Math.abs(wind)}</span>
+    </div>
+  );
+}
+
+function HoldButton({ label, move, children }: { label: string; move: -1 | 1; children: React.ReactNode }) {
+  const stop = () => matchStore.send({ type: 'input', move: 0 });
+  return (
+    <button
+      type="button"
+      className="pad__btn"
+      aria-label={label}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); matchStore.send({ type: 'input', move }); }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Hud() {
+  const state = useMatchState();
+  const { room, playerId, leaveRoom, send } = useSession();
+  const [menu, setMenu] = useState(false);
+  const [banner, setBanner] = useState<number | null>(null);
+  const turn = state?.turn ?? 0;
+
+  useEffect(() => {
+    if (!turn) return;
+    setBanner(turn);
+    const id = setTimeout(() => setBanner(null), 1700);
+    return () => clearTimeout(id);
+  }, [turn]);
+
+  if (!state || !room || !playerId) return null;
+  const byId = new Map<string, TankState>(state.tanks.map((t) => [t.id, t]));
+  const current = state.currentId ? byId.get(state.currentId) : undefined;
+  const mine = byId.get(playerId);
+  const myTurn = current?.id === playerId;
+  const shown = mine ?? current;
+  const color = (t?: TankState) => (t ? PLAYER_COLORS[t.colorIndex % PLAYER_COLORS.length] : undefined);
+  const turnText = !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
+  const sub = current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
+  const isHost = room.hostId === playerId;
+
+  return (
+    <div className="hud">
+      <section className="plate hud__turn" style={{ ['--tone' as string]: color(current) }} aria-live="polite">
+        <span className="hud__stripe" />
+        <div>
+          <p className="hud__who">{turnText}</p>
+          <p className="hud__sub">{sub}</p>
+        </div>
+        {state.timeLeft !== null && <p className="hud__timer" aria-label={`${Math.ceil(state.timeLeft)} seconds left`}>{Math.ceil(state.timeLeft)}</p>}
+      </section>
+
+      <div className="hud__tr">
+        <div className="plate hud__wind"><WindGauge wind={state.wind} /></div>
+        <Button variant="ghost" small onClick={() => setMenu(true)}>Menu</Button>
+      </div>
+
+      <section className="plate hud__vitals" aria-label={mine ? 'Your tank' : 'Watching'}>
+        <p className="hud__sub">{mine ? 'Your tank' : `Watching ${current?.name ?? ''}`}</p>
+        {shown && <Meter label="Health" value={shown.hp} max={shown.maxHp} tone="hp" />}
+        {shown && <Meter label="Fuel" value={shown.fuel} max={state.maxFuel} tone="fuel" />}
+      </section>
+
+      <div className="hud__actions">
+        <div className="zoom" role="group" aria-label="Camera">
+          <button type="button" aria-label="Zoom out" onClick={() => matchStore.camera({ type: 'zoom', factor: 0.8 })}>−</button>
+          <button type="button" aria-label="Zoom in" onClick={() => matchStore.camera({ type: 'zoom', factor: 1.25 })}>+</button>
+          <button type="button" className="zoom__follow" onClick={() => matchStore.camera({ type: 'follow' })}>Follow</button>
+        </div>
+        {mine?.alive && <Button variant="primary" disabled={!myTurn} onClick={() => send({ type: 'endTurn' })}>End turn</Button>}
+      </div>
+
+      {mine?.alive && (
+        <div className="pad" data-active={myTurn}>
+          <HoldButton label="Drive left" move={-1}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" /></svg></HoldButton>
+          <HoldButton label="Drive right" move={1}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8" /></svg></HoldButton>
+        </div>
+      )}
+      <p className="hud__hint">Drive with A and D or the arrow keys. Enter ends your turn. Drag to look around, scroll to zoom.</p>
+
+      {banner !== null && current && (
+        <div className="banner" key={banner} style={{ ['--tone' as string]: color(current) }} aria-hidden="true">
+          <span>{myTurn ? 'Your turn' : `${current.name}'s turn`}</span>
+        </div>
+      )}
+
+      {menu && (
+        <Dialog title="Match menu" onClose={() => setMenu(false)}>
+          <p className="plate__sub">Leaving ends your part in this match.</p>
+          <div className="dialog__actions" style={{ justifyContent: 'flex-start' }}>
+            <Button variant="ghost" onClick={() => setMenu(false)}>Keep playing</Button>
+            {isHost && <Button onClick={() => send({ type: 'returnToLobby' })}>Back to lobby</Button>}
+            <Button variant="danger" onClick={leaveRoom}>Leave match</Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}

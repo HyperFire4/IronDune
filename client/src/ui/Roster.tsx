@@ -1,0 +1,85 @@
+import {
+  TEAM_IDS, TEAM_LABEL, combatants, roomCapacity, teamCounts,
+  type ClientMessage, type PlayerInfo, type RoomSnapshot, type TeamId,
+} from '@irondune/shared';
+import { Button } from './Button';
+
+interface Props {
+  room: RoomSnapshot;
+  meId: string;
+  send: (msg: ClientMessage) => void;
+}
+
+function Row({ p, room, meId, send }: { p: PlayerInfo; room: RoomSnapshot; meId: string; send: Props['send'] }) {
+  const isHost = room.hostId === p.id;
+  const iAmHost = room.hostId === meId;
+  return (
+    <li className="row" data-team={p.team ?? undefined} style={p.team ? { ['--team' as string]: `var(--${p.team})` } : undefined}>
+      <span className="row__name">{p.name}</span>
+      {p.id === meId && <span className="chip">You</span>}
+      {isHost && <span className="chip chip--host">Host</span>}
+      {p.isBot && <span className="chip chip--bot">Bot</span>}
+      {!isHost && (
+        <span className="lamp" data-on={p.ready}><i aria-hidden="true" />{p.ready ? 'Ready' : 'Not ready'}</span>
+      )}
+      {iAmHost && p.isBot && <Button small variant="ghost" onClick={() => send({ type: 'removeBot', botId: p.id })} aria-label={`Remove ${p.name}`}>Remove</Button>}
+      {iAmHost && !p.isBot && p.id !== meId && <Button small variant="ghost" onClick={() => send({ type: 'kick', playerId: p.id })} aria-label={`Kick ${p.name}`}>Kick</Button>}
+    </li>
+  );
+}
+
+function OpenSlot({ team, room, meId, send }: { team?: TeamId; room: RoomSnapshot; meId: string; send: Props['send'] }) {
+  const me = room.players.find((p) => p.id === meId);
+  const iAmHost = room.hostId === meId;
+  const canMove = Boolean(team && me?.role === 'player' && me.team !== team);
+  return (
+    <li className="row row--open">
+      <span>Open slot</span>
+      {canMove && <Button small variant="ghost" onClick={() => send({ type: 'setTeam', team: team! })}>Move here</Button>}
+      {iAmHost && <Button small variant="ghost" onClick={() => send({ type: 'addBot', team })}>Add bot</Button>}
+    </li>
+  );
+}
+
+export function Roster({ room, meId, send }: Props) {
+  const players = combatants(room.players);
+  const watchers = room.players.filter((p) => p.role === 'spectator');
+  const cap = roomCapacity(room.settings);
+  const rowProps = { room, meId, send };
+
+  return (
+    <section className="plate roster" aria-label="Players">
+      {room.settings.mode === 'ffa' ? (
+        <>
+          <h2>Combatants <span className="hint">{players.length} of {cap}</span></h2>
+          <ul className="roster__list" style={{ padding: 0, margin: 0, listStyle: 'none' }}>
+            {players.map((p) => <Row key={p.id} p={p} {...rowProps} />)}
+            {Array.from({ length: Math.max(0, cap - players.length) }, (_, i) => <OpenSlot key={`o${i}`} {...rowProps} />)}
+          </ul>
+        </>
+      ) : (
+        <div className="roster__cols">
+          {TEAM_IDS.map((t) => {
+            const members = players.filter((p) => p.team === t);
+            const size = room.settings.teamSizes[t];
+            return (
+              <div key={t} className="team" data-team={t}>
+                <div className="team__head"><h3>{TEAM_LABEL[t]}</h3><span className="hint">{teamCounts(room.players)[t]} of {size}</span></div>
+                <ul className="roster__list" style={{ padding: 0, margin: 0, listStyle: 'none' }}>
+                  {members.map((p) => <Row key={p.id} p={p} {...rowProps} />)}
+                  {Array.from({ length: Math.max(0, size - members.length) }, (_, i) => <OpenSlot key={`o${i}`} team={t} {...rowProps} />)}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {watchers.length > 0 && (
+        <div className="watchers">
+          <h3>Watching</h3>
+          <p>{watchers.map((p) => p.name).join(', ')}</p>
+        </div>
+      )}
+    </section>
+  );
+}

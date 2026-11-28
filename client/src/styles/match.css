@@ -1,0 +1,79 @@
+.battle { position: relative; height: 100%; overflow: hidden; background: var(--steel-950); }
+.battle__sky, .battle__canvas, .battle__vignette { position: absolute; inset: 0; }
+.battle__canvas canvas { display: block; touch-action: none; }
+.battle__vignette { pointer-events: none; background: radial-gradient(ellipse at 50% 55%, transparent 55%, rgba(8,8,6,0.45) 100%); }
+.battle__loading { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-size: 28px; color: var(--paper); }
+
+.battle[data-map='desert'] .battle__sky {
+  background:
+    radial-gradient(circle at 74% 43%, rgba(255,214,150,0.95) 0 3.4vmin, rgba(255,190,110,0.32) 3.7vmin, transparent 34vmin),
+    linear-gradient(180deg, #1d282c 0%, #4a5650 30%, #dd9150 62%, #f2b872 100%);
+}
+.battle[data-map='snowfield'] .battle__sky {
+  background:
+    radial-gradient(circle at 72% 40%, rgba(240,248,255,0.95) 0 3vmin, rgba(220,235,250,0.3) 3.4vmin, transparent 32vmin),
+    linear-gradient(180deg, #212e38 0%, #52687a 32%, #a7bac8 62%, #dfe8ed 100%);
+}
+.battle[data-map='canyon'] .battle__sky {
+  background:
+    radial-gradient(circle at 70% 44%, rgba(255,200,140,0.95) 0 3.4vmin, rgba(255,170,100,0.3) 3.8vmin, transparent 34vmin),
+    linear-gradient(180deg, #292623 0%, #5b4639 30%, #cd7a44 62%, #f0a966 100%);
+}
+
+/* ---------- HUD: small plates in the corners, the middle stays clear ---------- */
+.hud { position: absolute; inset: 0; pointer-events: none; padding: 14px; padding-top: max(14px, env(safe-area-inset-top)); }
+.hud > *, .hud .plate { pointer-events: auto; }
+.hud .plate { padding: 10px 16px; }
+.hud__turn { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 12px; min-width: 190px; }
+.hud__stripe { align-self: stretch; width: 6px; background: var(--tone, var(--amber)); margin: -2px 0; }
+.hud__who { font-size: 24px; font-weight: 700; line-height: 1.05; }
+.hud__sub { color: var(--steel-300); font-size: 16px; }
+.hud__timer { margin-left: auto; font-family: var(--font-display); font-size: 36px; color: var(--amber-hi); min-width: 2ch; text-align: right; }
+.hud__tr { position: absolute; top: 14px; right: 14px; display: flex; gap: 8px; align-items: center; }
+.hud__wind { display: flex; align-items: center; padding: 6px 14px !important; }
+.wind { display: flex; align-items: center; gap: 10px; color: var(--paper); }
+.wind__label { color: var(--steel-300); font-size: 16px; }
+.wind__arrow { width: 44px; height: 16px; color: var(--amber-hi); }
+.wind__value { font-family: var(--font-display); font-size: 26px; min-width: 1.6ch; }
+.hud__vitals { position: absolute; left: 14px; bottom: 14px; width: min(300px, 46vw); display: flex; flex-direction: column; gap: 6px; }
+.meter { display: grid; grid-template-columns: 52px 1fr 34px; align-items: center; gap: 8px; }
+.meter__label { color: var(--steel-300); font-size: 16px; }
+.meter__track { height: 10px; background: var(--steel-950); box-shadow: inset 0 0 0 1px var(--steel-700); }
+.meter__track i { display: block; height: 100%; background: var(--olive); transition: width 0.15s; }
+.meter--fuel .meter__track i { background: var(--amber); }
+.meter__value { font-weight: 700; text-align: right; font-size: 18px; }
+.hud__actions { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; justify-content: flex-end; }
+.zoom { display: flex; gap: 3px; }
+.zoom button { min-width: 42px; height: 42px; padding: 0 12px; border: 0; background: rgba(28,35,38,0.88); color: var(--paper); font-size: 24px; font-weight: 700; cursor: pointer; box-shadow: inset 0 0 0 1px var(--steel-700); }
+.zoom button:hover { background: var(--steel-700); }
+.zoom__follow { font-size: 17px !important; }
+.hud__hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); color: rgba(239,227,198,0.7); font-size: 15px; text-shadow: 0 1px 3px rgba(0,0,0,0.8); pointer-events: none; text-align: center; max-width: 42vw; }
+.pad { display: none; position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); gap: 14px; }
+.pad__btn { width: 84px; height: 72px; border: 0; background: rgba(28,35,38,0.9); box-shadow: inset 0 0 0 2px var(--steel-500); display: grid; place-items: center; color: var(--paper); touch-action: none; clip-path: var(--plate-clip); }
+.pad__btn svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.pad__btn:active { background: var(--amber); color: var(--ink); }
+.pad[data-active='false'] { opacity: 0.4; }
+
+.banner { position: absolute; top: 26%; left: 0; right: 0; display: grid; place-items: center; pointer-events: none; animation: banner 1.7s ease-out forwards; }
+.banner span { font-family: var(--font-display); font-size: clamp(34px, 6vw, 64px); padding: 8px 56px 8px 40px; background: linear-gradient(90deg, rgba(18,21,15,0.88), rgba(18,21,15,0.88) 85%, transparent); border-left: 10px solid var(--tone, var(--amber)); text-shadow: 3px 3px 0 rgba(0,0,0,0.5); }
+@keyframes banner { 0% { opacity: 0; transform: translateX(-60px); } 14% { opacity: 1; transform: translateX(0); } 78% { opacity: 1; } 100% { opacity: 0; transform: translateX(30px); } }
+
+@media (hover: none), (max-width: 760px) {
+  .hud { padding: 10px; }
+  .hud__hint { display: none; }
+  .hud__turn { top: 10px; left: 10px; min-width: 0; max-width: calc(100vw - 168px); gap: 10px; padding: 8px 12px !important; }
+  .hud__who { font-size: 20px; }
+  .hud__sub { font-size: 14px; }
+  .hud__timer { font-size: 28px; }
+  .hud__tr { top: 10px; right: 10px; gap: 2px; }
+  .hud__wind { padding: 4px 10px !important; }
+  .wind { gap: 6px; }
+  .wind__label { display: none; }
+  .wind__arrow { width: 32px; }
+  .wind__value { font-size: 22px; }
+  .pad { display: flex; left: 10px; transform: none; bottom: 10px; }
+  .pad__btn { width: 76px; height: 64px; }
+  .hud__vitals { left: 10px; bottom: 86px; width: min(250px, 64vw); }
+  .hud__actions { right: 10px; bottom: 10px; flex-direction: column; align-items: flex-end; }
+  .zoom { position: fixed; top: 66px; right: 10px; flex-direction: column; }
+}
