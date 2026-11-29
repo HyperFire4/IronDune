@@ -1,7 +1,14 @@
-import { MATCH, WORLD } from '../constants';
+import { AIM, MATCH, SHELL, WORLD } from '../constants';
+import {
+  clamp, damageAt, facingForAngle, groundCrossing, launch, muzzlePoint, outOfBounds, stepShell,
+  tankHitCenter, walkY,
+} from '../gameRules/ballistics';
 import { TurnQueue } from '../gameRules/turns';
 import { generateTerrain, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
-import type { MatchInit, MatchSnapshot, RoomSettings, TankState, TeamId } from '../types';
+import type {
+  BlastEvent, BlastHit, MatchInit, MatchPhase, MatchResult, MatchSnapshot, RoomSettings, ShellState,
+  TankState, TeamId,
+} from '../types';
 
 export interface MatchPlayer {
   id: string;
@@ -13,6 +20,16 @@ export interface MatchPlayer {
 interface Tank extends TankState {
   move: -1 | 0 | 1;
 }
+
+interface Shell extends ShellState {
+  age: number;
+}
+
+interface KeptBlast extends BlastEvent {
+  age: number;
+}
+
+type Stage = 'aiming' | 'flight' | 'settle' | 'over';
 
 /**
  * The authoritative battle. Pure logic: no sockets, no timers, no rendering.
@@ -28,6 +45,14 @@ export class Match {
   private timeLeft: number | null = null;
   private wind = 0;
   private seq = 0;
+  private stage: Stage = 'aiming';
+  private shells: Shell[] = [];
+  private blasts: KeptBlast[] = [];
+  private nextShellId = 1;
+  private nextBlastId = 1;
+  private stepAcc = 0;
+  private settleLeft = 0;
+  private result: MatchResult | null = null;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -46,6 +71,7 @@ export class Match {
     const xs = spawnPositions(this.terrain, players.map((p) => p.team), settings.mode);
     players.forEach((p, i) => {
       const x = xs[i]!;
+      const facing: 1 | -1 = x < WORLD.width / 2 ? 1 : -1;
       this.tanks.set(p.id, {
         id: p.id,
         name: p.name,
@@ -54,12 +80,14 @@ export class Match {
         x,
         y: surfaceY(this.terrain, x),
         angle: surfaceAngle(this.terrain, x),
-        facing: x < WORLD.width / 2 ? 1 : -1,
+        facing,
         hp: MATCH.maxHp,
         maxHp: MATCH.maxHp,
         fuel: MATCH.maxFuel,
         alive: true,
         moving: false,
+        aim: facing === 1 ? AIM.startAngle : 180 - AIM.startAngle,
+        power: AIM.startPower,
         move: 0,
       });
     });
@@ -71,17 +99,44 @@ export class Match {
     return this.currentId;
   }
 
-  /** The current player's held direction. Ignored from anyone else. */
+  get phase(): MatchPhase {
+    return this.stage === 'aiming' ? 'aiming' : this.stage === 'over' ? 'over' : 'flight';
+  }
+
+  /** The current player's held direction. Ignored from anyone else, and once a shot is away. */
   setMove(playerId: string, move: -1 | 0 | 1): boolean {
-    if (playerId !== this.currentId) return false;
-    const t = this.tanks.get(playerId);
-    if (!t || !t.alive) return false;
+    const t = this.activeTank(playerId);
+    if (!t) return false;
     t.move = move;
     return true;
   }
 
+  /** Barrel angle (degrees) and power. Both are clamped, so any number is safe to send. */
+  setAim(playerId: string, angle: number, power: number): boolean {
+    const t = this.activeTank(playerId);
+    if (!t || !Number.isFinite(angle) || !Number.isFinite(power)) return false;
+    t.aim = Math.round(clamp(angle, AIM.minAngle, AIM.maxAngle) * 10) / 10;
+    t.power = Math.round(clamp(power, AIM.minPower, AIM.maxPower) * 10) / 10;
+    t.facing = facingForAngle(t.aim, t.facing);
+    return true;
+  }
+
+  /** One shell per turn. The turn passes on by itself once the shell has landed. */
+  fire(playerId: string): boolean {
+    const t = this.activeTank(playerId);
+    if (!t) return false;
+    t.move = 0;
+    t.moving = false;
+    const from = muzzlePoint(this.terrain, t.x, t.facing, t.aim);
+    const p = launch(from, t.aim, t.power);
+    this.shells.push({ id: this.nextShellId++, owner: t.id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, age: 0 });
+    this.stage = 'flight';
+    this.stepAcc = 0;
+    return true;
+  }
+
   endTurn(playerId: string): boolean {
-    if (playerId !== this.currentId) return false;
+    if (this.stage !== 'aiming' || playerId !== this.currentId) return false;
     this.beginTurn();
     return true;
   }
@@ -93,11 +148,85 @@ export class Match {
     t.alive = false;
     t.moving = false;
     t.move = 0;
-    if (this.currentId === playerId) this.beginTurn();
+    if (this.stage === 'over') return;
+    if (this.stage === 'aiming') {
+      if (this.checkOver()) return;
+      if (this.currentId === playerId) this.beginTurn();
+    }
+    // During flight or settle the turn passes on when the shot has played out.
   }
 
   /** Advances the simulation. Returns true when something visible changed. */
   tick(dt: number): boolean {
+    let changed = this.ageBlasts(dt);
+    if (this.stage === 'aiming') return this.tickAiming(dt) || changed;
+    if (this.stage === 'flight') {
+      this.stepAcc += dt;
+      while (this.stepAcc >= SHELL.step && this.stage === 'flight') {
+        this.stepAcc -= SHELL.step;
+        this.stepShells();
+      }
+      return true;
+    }
+    if (this.stage === 'settle') {
+      this.settleLeft -= dt;
+      if (this.settleLeft <= 0) {
+        if (!this.checkOver()) this.beginTurn();
+      }
+      return true;
+    }
+    return changed;
+  }
+
+  snapshot(): MatchSnapshot {
+    this.seq += 1;
+    return this.view();
+  }
+
+  /** Same data as snapshot() without counting as a sent packet. Bots read this. */
+  peek(): MatchSnapshot {
+    return this.view();
+  }
+
+  // -------------------------------------------------------------- internals
+
+  private view(): MatchSnapshot {
+    return {
+      seq: this.seq,
+      turn: this.turn,
+      currentId: this.currentId,
+      timeLeft: this.timeLeft === null ? null : Math.max(0, Math.round(this.timeLeft * 10) / 10),
+      wind: this.wind,
+      maxFuel: MATCH.maxFuel,
+      phase: this.phase,
+      shells: this.shells.map((s) => ({
+        id: s.id,
+        owner: s.owner,
+        x: Math.round(s.x * 10) / 10,
+        y: Math.round(s.y * 10) / 10,
+        vx: Math.round(s.vx * 10) / 10,
+        vy: Math.round(s.vy * 10) / 10,
+      })),
+      blasts: this.blasts.map(({ age: _age, ...b }) => b),
+      result: this.result,
+      tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
+        ...t,
+        x: Math.round(t.x * 100) / 100,
+        y: Math.round(t.y * 100) / 100,
+        angle: Math.round(t.angle * 1000) / 1000,
+        fuel: Math.round(t.fuel * 10) / 10,
+      })),
+    };
+  }
+
+  /** The tank that may act right now, or undefined. */
+  private activeTank(playerId: string): Tank | undefined {
+    if (this.stage !== 'aiming' || playerId !== this.currentId) return undefined;
+    const t = this.tanks.get(playerId);
+    return t?.alive ? t : undefined;
+  }
+
+  private tickAiming(dt: number): boolean {
     let changed = false;
     const cur = this.currentId ? this.tanks.get(this.currentId) : undefined;
     if (cur?.alive) {
@@ -118,26 +247,99 @@ export class Match {
     return changed;
   }
 
-  snapshot(): MatchSnapshot {
-    this.seq += 1;
-    return {
-      seq: this.seq,
-      turn: this.turn,
-      currentId: this.currentId,
-      timeLeft: this.timeLeft === null ? null : Math.max(0, Math.round(this.timeLeft * 10) / 10),
-      wind: this.wind,
-      maxFuel: MATCH.maxFuel,
-      tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
-        ...t,
-        x: Math.round(t.x * 100) / 100,
-        y: Math.round(t.y * 100) / 100,
-        angle: Math.round(t.angle * 1000) / 1000,
-        fuel: Math.round(t.fuel * 10) / 10,
-      })),
-    };
+  private ageBlasts(dt: number): boolean {
+    if (this.blasts.length === 0) return false;
+    for (const b of this.blasts) b.age += dt;
+    const before = this.blasts.length;
+    this.blasts = this.blasts.filter((b) => b.age < SHELL.blastKeep);
+    return this.blasts.length !== before;
   }
 
-  // -------------------------------------------------------------- internals
+  private stepShells(): void {
+    const survivors: Shell[] = [];
+    for (const s of this.shells) {
+      const prev = { x: s.x, y: s.y };
+      stepShell(s, this.wind);
+      s.age += SHELL.step;
+      if (outOfBounds(s) || s.age > SHELL.maxFlightTime) continue; // flew off the map: a miss
+      const hit = this.tankHit(s);
+      if (hit) {
+        this.explode(s.x, s.y, s.owner);
+        continue;
+      }
+      if (s.x >= 0 && s.x <= WORLD.width && s.y >= walkY(this.terrain, s.x)) {
+        const c = groundCrossing(this.terrain, prev, s);
+        this.explode(c.x, c.y, s.owner);
+        continue;
+      }
+      survivors.push(s);
+    }
+    this.shells = survivors;
+    if (this.shells.length === 0) {
+      this.stage = 'settle';
+      this.settleLeft = SHELL.settleTime;
+    }
+  }
+
+  private tankHit(s: Shell): Tank | undefined {
+    for (const t of this.tanks.values()) {
+      if (!t.alive) continue;
+      if (t.id === s.owner && s.age < SHELL.ownerGrace) continue;
+      const c = tankHitCenter(this.terrain, t);
+      if (Math.hypot(s.x - c.x, s.y - c.y) < SHELL.tankHitRadius) return t;
+    }
+    return undefined;
+  }
+
+  private explode(x: number, y: number, owner: string): void {
+    const ownerTank = this.tanks.get(owner);
+    const hits: BlastHit[] = [];
+    for (const t of this.tanks.values()) {
+      if (!t.alive) continue;
+      const c = tankHitCenter(this.terrain, t);
+      let damage = damageAt(Math.hypot(x - c.x, y - c.y));
+      const spared =
+        !MATCH.friendlyFire && t.id !== owner && t.team !== null && t.team === ownerTank?.team;
+      if (spared) damage = 0;
+      if (damage <= 0) continue;
+      t.hp = Math.max(0, t.hp - damage);
+      const killed = t.hp <= 0;
+      if (killed) t.alive = false;
+      hits.push({ id: t.id, damage, killed });
+    }
+    this.blasts.push({
+      id: this.nextBlastId++,
+      x: Math.round(x * 10) / 10,
+      y: Math.round(y * 10) / 10,
+      radius: SHELL.blastRadius,
+      owner,
+      hits,
+      age: 0,
+    });
+  }
+
+  /** Ends the match if one side (or nobody) is left. Returns true when it did. */
+  private checkOver(): boolean {
+    const alive = [...this.tanks.values()].filter((t) => t.alive);
+    let result: MatchResult | null = null;
+    if (this.settings.mode === 'team') {
+      const teams = new Set(alive.map((t) => t.team));
+      if (teams.size <= 1) result = { winnerId: null, winnerTeam: (alive[0]?.team ?? null) as TeamId | null };
+    } else if (alive.length <= 1) {
+      result = { winnerId: alive[0]?.id ?? null, winnerTeam: null };
+    }
+    if (!result) return false;
+    this.result = result;
+    this.stage = 'over';
+    this.currentId = null;
+    this.timeLeft = null;
+    this.shells = [];
+    for (const t of this.tanks.values()) {
+      t.move = 0;
+      t.moving = false;
+    }
+    return true;
+  }
 
   private beginTurn(): void {
     for (const t of this.tanks.values()) {
@@ -145,6 +347,8 @@ export class Match {
       t.moving = false;
     }
     const next = this.queue.next((id) => this.tanks.get(id)?.alive === true);
+    this.stage = 'aiming';
+    this.shells = [];
     this.currentId = next?.id ?? null;
     this.turn += 1;
     if (next) this.tanks.get(next.id)!.fuel = MATCH.maxFuel;
@@ -162,19 +366,24 @@ export class Match {
   }
 
   private drive(t: Tank, dt: number): void {
-    t.facing = t.move === 1 ? 1 : -1;
+    const dir = t.move;
+    if (t.facing !== dir) {
+      // Turning round keeps the barrel at the same elevation, now pointing the other way.
+      t.facing = dir === 1 ? 1 : -1;
+      t.aim = Math.round((180 - t.aim) * 10) / 10;
+    }
     let dist = MATCH.moveSpeed * dt;
     let moved = false;
     while (dist > 1e-6 && t.fuel > 0) {
       const step = Math.min(2, dist);
-      const nx = t.x + t.move * step;
+      const nx = t.x + dir * step;
       if (nx < MATCH.edgeMargin || nx > WORLD.width - MATCH.edgeMargin) break;
       if (this.blocked(t, nx)) break;
       const slope = surfaceSlope(this.terrain, nx);
-      if (-slope * t.move > MATCH.maxClimb) break; // too steep to climb
+      if (-slope * dir > MATCH.maxClimb) break; // too steep to climb
       const cost = step * Math.sqrt(1 + slope * slope);
       if (cost > t.fuel) {
-        t.x += t.move * step * (t.fuel / cost);
+        t.x += dir * step * (t.fuel / cost);
         t.fuel = 0;
         moved = true;
         break;

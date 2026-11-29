@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
 import { matchStore, useMatchState } from '../network/matchStore';
 import { useSession } from '../state/session';
+import { AimPanel } from './AimPanel';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 
@@ -25,6 +26,34 @@ function WindGauge({ wind }: { wind: number }) {
         <path d="M2 7h34V2l18 8-18 8v-5H2z" fill="currentColor" />
       </svg>
       <span className="wind__value">{Math.abs(wind)}</span>
+    </div>
+  );
+}
+
+function ResultPanel() {
+  const state = useMatchState();
+  const { room, playerId, leaveRoom, send } = useSession();
+  if (!state?.result || !room) return null;
+  const { winnerId, winnerTeam } = state.result;
+  const me = state.tanks.find((t) => t.id === playerId);
+  const won = !!me && (winnerId === me.id || (winnerTeam !== null && winnerTeam === me.team));
+  const winnerName = winnerId ? state.tanks.find((t) => t.id === winnerId)?.name : undefined;
+  const title = winnerId === null && winnerTeam === null ? 'Draw' : me ? (won ? 'Victory' : 'Defeat') : 'Match over';
+  const sub = winnerTeam
+    ? `${TEAM_LABEL[winnerTeam]} team wins`
+    : winnerName
+      ? `${winnerName} wins`
+      : 'Nobody is left standing';
+  return (
+    <div className="scrim" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="plate dialog result" data-won={won}>
+        <h2 className="plate__title">{title}</h2>
+        <p className="plate__sub">{sub}. The full results screen arrives in Phase 5.</p>
+        <div className="dialog__actions">
+          {room.hostId === playerId && <Button variant="primary" onClick={() => send({ type: 'returnToLobby' })}>Back to lobby</Button>}
+          <Button variant="ghost" onClick={leaveRoom}>Leave match</Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -65,10 +94,11 @@ export function Hud() {
   const current = state.currentId ? byId.get(state.currentId) : undefined;
   const mine = byId.get(playerId);
   const myTurn = current?.id === playerId;
+  const canAct = myTurn && mine?.alive === true && state.phase === 'aiming';
   const shown = mine ?? current;
   const color = (t?: TankState) => (t ? PLAYER_COLORS[t.colorIndex % PLAYER_COLORS.length] : undefined);
-  const turnText = !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
-  const sub = current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
+  const turnText = state.phase === 'over' ? 'Match over' : !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
+  const sub = state.phase === 'flight' ? 'Shell away' : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
   const isHost = room.hostId === playerId;
 
   return (
@@ -99,22 +129,25 @@ export function Hud() {
           <button type="button" aria-label="Zoom in" onClick={() => matchStore.camera({ type: 'zoom', factor: 1.25 })}>+</button>
           <button type="button" className="zoom__follow" onClick={() => matchStore.camera({ type: 'follow' })}>Follow</button>
         </div>
-        {mine?.alive && <Button variant="primary" disabled={!myTurn} onClick={() => send({ type: 'endTurn' })}>End turn</Button>}
+        {mine?.alive && <Button variant="primary" disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
       </div>
 
       {mine?.alive && (
-        <div className="pad" data-active={myTurn}>
+        <div className="pad" data-active={canAct}>
           <HoldButton label="Drive left" move={-1}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" /></svg></HoldButton>
           <HoldButton label="Drive right" move={1}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8" /></svg></HoldButton>
         </div>
       )}
-      <p className="hud__hint">Drive with A and D or the arrow keys. Enter ends your turn. Drag to look around, scroll to zoom.</p>
+      {canAct && <AimPanel />}
+      <p className="hud__hint">A / D drive · Q / E aim · W / S power · Shift = fine · Space fires · Enter ends turn · drag to look, scroll to zoom</p>
 
       {banner !== null && current && (
         <div className="banner" key={banner} style={{ ['--tone' as string]: color(current) }} aria-hidden="true">
           <span>{myTurn ? 'Your turn' : `${current.name}'s turn`}</span>
         </div>
       )}
+
+      <ResultPanel />
 
       {menu && (
         <Dialog title="Match menu" onClose={() => setMenu(false)}>

@@ -14,6 +14,53 @@ export const MATCH = {
   /** Visual depth of the ground's top surface. Pure presentation, used by the renderer. */
   groundBand: 30,
   windMax: 10,
+  /** When false, a blast hurts only its owner and enemies. Self damage always applies. */
+  friendlyFire: true,
+} as const;
+
+/**
+ * Tank geometry shared by the rules and the renderer, so a shell leaves the barrel the player sees.
+ * Units are the tank art's own, before `scale`.
+ */
+export const TANK = {
+  scale: 0.98,
+  pivotX: 8,
+  pivotY: -36,
+  barrelLength: 40,
+  /** Centre of the hit circle, above the walking plane. */
+  hitCenterY: -14,
+} as const;
+
+export const AIM = {
+  minAngle: 0,
+  maxAngle: 180,
+  minPower: 10,
+  maxPower: 100,
+  startAngle: 45,
+  startPower: 60,
+} as const;
+
+/** The standard shell. Everything here is in world units and seconds. */
+export const SHELL = {
+  gravity: 520,
+  /** Muzzle speed at 100 power. */
+  maxSpeed: 880,
+  /** Sideways acceleration per point of wind. */
+  windAccel: 5,
+  /** Fixed physics step. Server, client preview and bot all use it. */
+  step: 1 / 120,
+  maxFlightTime: 15,
+  /** A shell cannot hit its own tank for this long after leaving the barrel. */
+  ownerGrace: 0.15,
+  tankHitRadius: 28,
+  /** Full damage inside this distance of a tank's centre. */
+  coreRadius: 28,
+  blastRadius: 76,
+  maxDamage: 35,
+  /** Pause after the last blast so everyone sees the result. */
+  settleTime: 1.3,
+  /** How long a blast stays in snapshots, so late or dropped packets still show it. */
+  blastKeep: 3,
 } as const;
 
 /** FFA players get one each; in team games blue is index 0 and red index 1. */

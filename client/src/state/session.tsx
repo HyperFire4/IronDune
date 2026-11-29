@@ -68,6 +68,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     transport.current = null;
     joined.current = false;
     matchStore.setSender(null);
+    matchStore.setSelf(null);
     matchStore.reset();
     setRoom(null);
     setPlayerId(null);
@@ -84,6 +85,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         switch (msg.type) {
           case 'joined':
             joined.current = true;
+            matchStore.setSelf(msg.playerId);
             setPlayerId(msg.playerId);
             setRoom(msg.room);
             setBusy(null);

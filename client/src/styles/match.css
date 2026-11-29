@@ -77,3 +77,39 @@
   .hud__actions { right: 10px; bottom: 10px; flex-direction: column; align-items: flex-end; }
   .zoom { position: fixed; top: 66px; right: 10px; flex-direction: column; }
 }
+
+/* ---------- Aim panel: dial, power, fire ---------- */
+.aim { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; align-items: center; gap: 18px; padding: 10px 18px !important; }
+.aim__angle { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.dial { width: 150px; height: 88px; touch-action: none; cursor: pointer; display: block; }
+.dial__track { fill: none; stroke: var(--steel-700); stroke-width: 7; stroke-linecap: round; }
+.dial__fill { fill: none; stroke: var(--amber); stroke-width: 7; stroke-linecap: round; }
+.dial__tick { stroke: var(--steel-500); stroke-width: 1.5; }
+.dial__tick--major { stroke: var(--steel-300); stroke-width: 2; }
+.dial__needle { stroke: var(--paper); stroke-width: 4; stroke-linecap: round; }
+.dial__hub { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.aim__row { display: flex; align-items: center; gap: 8px; }
+.aim__row--tight { gap: 6px; }
+.aim__step { width: 40px; height: 36px; padding: 0; border: 0; background: var(--steel-800); color: var(--paper); font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; box-shadow: inset 0 0 0 1px var(--steel-700); }
+.aim__step:hover { background: var(--steel-700); }
+.aim__step:active { background: var(--amber); color: var(--ink); }
+.aim__value { font-family: var(--font-display); font-size: 26px; min-width: 3ch; text-align: center; color: var(--amber-hi); }
+.aim__power { display: flex; flex-direction: column; gap: 4px; min-width: 210px; }
+.aim__label { color: var(--steel-300); font-size: 17px; display: flex; justify-content: space-between; align-items: baseline; }
+.aim__range { flex: 1; min-width: 0; height: 36px; accent-color: var(--amber); cursor: pointer; touch-action: none; }
+.aim__fire { min-width: 112px; align-items: center !important; text-align: center; font-size: 26px; min-height: 64px; }
+.aim__fire small { align-self: center; }
+
+.result[data-won='true'] .plate__title { color: var(--amber-hi); }
+.result[data-won='false'] .plate__title { color: var(--danger); }
+
+@media (hover: none), (max-width: 760px) {
+  .aim { left: 186px; right: 138px; bottom: 10px; transform: none; gap: 10px; padding: 6px 10px !important; justify-content: space-between; }
+  .dial { width: 104px; height: 61px; }
+  .aim__value { font-size: 21px; }
+  .aim__power { min-width: 0; flex: 1; }
+  .aim__step { width: 34px; height: 32px; }
+  .aim__fire { min-width: 76px; min-height: 52px; font-size: 22px; padding: 6px 12px; }
+  .aim__fire small { display: none; }
+}
+@media (max-width: 600px) { .aim__angle .aim__row { display: none; } }

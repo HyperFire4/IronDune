@@ -66,6 +66,8 @@ export class RoomManager {
       case 'startMatch': return this.onStartMatch(connId);
       case 'returnToLobby': return this.onReturnToLobby(connId);
       case 'input': return this.onInput(connId, msg);
+      case 'aim': return this.onAim(connId, msg);
+      case 'fire': return this.onFire(connId);
       case 'endTurn': return this.onEndTurn(connId);
     }
   }
@@ -268,6 +270,22 @@ export class RoomManager {
     const { room, me } = ctx;
     if (!room.match || me.role !== 'player') return; // silently ignore: held keys can race a turn change
     room.match.setMove(me.id, msg.move);
+  }
+
+  private onAim(connId: string, msg: Msg<'aim'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (!room.match || me.role !== 'player') return;
+    if (room.match.setAim(me.id, msg.angle, msg.power)) room.pending = true;
+  }
+
+  private onFire(connId: string): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (!room.match || me.role !== 'player') return;
+    if (room.match.fire(me.id)) room.pending = true;
   }
 
   private onEndTurn(connId: string): void {

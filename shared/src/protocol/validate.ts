@@ -32,10 +32,16 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'leave':
     case 'startMatch':
     case 'returnToLobby':
+    case 'fire':
     case 'endTurn':
       return { type: raw.type };
     case 'input':
       return raw.move === -1 || raw.move === 0 || raw.move === 1 ? { type: 'input', move: raw.move } : null;
+    case 'aim':
+      return typeof raw.angle === 'number' && typeof raw.power === 'number' &&
+        Number.isFinite(raw.angle) && Number.isFinite(raw.power)
+        ? { type: 'aim', angle: raw.angle, power: raw.power }
+        : null;
     case 'setReady':
       return typeof raw.ready === 'boolean' ? { type: 'setReady', ready: raw.ready } : null;
     case 'setTeam': {

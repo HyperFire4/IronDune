@@ -1,0 +1,166 @@
+import { AIM, MATCH, SHELL, TANK, WORLD } from '../constants';
+import type { TankState } from '../types';
+import { surfaceAngle, surfaceY } from './terrain';
+
+export interface Vec { x: number; y: number }
+
+export interface Projectile extends Vec { vx: number; vy: number }
+
+/** A circle that stops shells. */
+export interface Target extends Vec { r: number }
+
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const rad = (deg: number) => (deg * Math.PI) / 180;
+
+/** Which way a tank faces for a given barrel angle. Straight up keeps the current facing. */
+export const facingForAngle = (angle: number, current: 1 | -1): 1 | -1 =>
+  angle < 90 ? 1 : angle > 90 ? -1 : current;
+
+/**
+ * The line shells fly along and tanks stand on. Drawn tanks sit in the middle of the ground's
+ * visible top surface, so that is where collisions happen too.
+ */
+export const walkY = (terrain: readonly number[], x: number): number =>
+  surfaceY(terrain, x) - MATCH.groundBand * 0.5;
+
+export const tankHitCenter = (terrain: readonly number[], t: Pick<TankState, 'x'>): Vec => ({
+  x: t.x,
+  y: walkY(terrain, t.x) + TANK.hitCenterY,
+});
+
+export const tankTarget = (terrain: readonly number[], t: Pick<TankState, 'x'>): Target => ({
+  ...tankHitCenter(terrain, t),
+  r: SHELL.tankHitRadius,
+});
+
+/** Where the barrel tip is. Uses the exact geometry the renderer draws, tilt included. */
+export function muzzlePoint(terrain: readonly number[], x: number, facing: 1 | -1, angle: number): Vec {
+  const tilt = surfaceAngle(terrain, x);
+  const px = facing * TANK.pivotX * TANK.scale;
+  const py = TANK.pivotY * TANK.scale;
+  const c = Math.cos(tilt);
+  const s = Math.sin(tilt);
+  const ground = walkY(terrain, x);
+  const pivotX = x + px * c - py * s;
+  const pivotY = ground + px * s + py * c;
+  const len = TANK.barrelLength * TANK.scale;
+  const a = rad(angle);
+  return { x: pivotX + Math.cos(a) * len, y: pivotY - Math.sin(a) * len };
+}
+
+/**
+ * Rotation (radians) for the barrel image so it points along world angle `aim`, given that its
+ * parent is tilted by `tilt` (ground slope) and mirrored by `facing`. The renderer uses this so
+ * the barrel always matches the direction the server fires in.
+ */
+export function barrelRotation(aim: number, tilt: number, facing: 1 | -1): number {
+  const a = rad(aim);
+  const dx = Math.cos(a);
+  const dy = -Math.sin(a);
+  const c = Math.cos(-tilt);
+  const s = Math.sin(-tilt);
+  return Math.atan2(dx * s + dy * c, (dx * c - dy * s) * facing);
+}
+
+export function launch(from: Vec, angle: number, power: number): Projectile {
+  const speed = (SHELL.maxSpeed * clamp(power, AIM.minPower, AIM.maxPower)) / 100;
+  const a = rad(angle);
+  return { x: from.x, y: from.y, vx: Math.cos(a) * speed, vy: -Math.sin(a) * speed };
+}
+
+/** One physics step (semi-implicit Euler). Mutates and returns p. */
+export function stepShell<P extends Projectile>(p: P, wind: number, dt: number = SHELL.step): P {
+  p.vx += wind * SHELL.windAccel * dt;
+  p.vy += SHELL.gravity * dt;
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+  return p;
+}
+
+export const outOfBounds = (p: Vec): boolean => p.x < 0 || p.x > WORLD.width || p.y > WORLD.height + 200;
+
+/** The point where the segment a to b crosses the walking plane, found by bisection. */
+export function groundCrossing(terrain: readonly number[], a: Vec, b: Vec): Vec {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 10; i += 1) {
+    const m = (lo + hi) / 2;
+    const x = a.x + (b.x - a.x) * m;
+    const y = a.y + (b.y - a.y) * m;
+    if (y >= walkY(terrain, x)) hi = m;
+    else lo = m;
+  }
+  const x = a.x + (b.x - a.x) * hi;
+  return { x, y: walkY(terrain, x) };
+}
+
+export type Impact =
+  | { kind: 'ground' | 'tank'; x: number; y: number; targetIndex: number; time: number }
+  | { kind: 'gone'; x: number; y: number; targetIndex: -1; time: number };
+
+/**
+ * Flies one shell to its end and says where it landed. The bot plans with this and the
+ * client previews with it. The server steps shells one tick at a time but applies the same rules.
+ * `skipFirst` ignores the target at that index for the owner grace period (the firing tank).
+ */
+export function simulateShell(
+  terrain: readonly number[],
+  start: Projectile,
+  wind: number,
+  targets: readonly Target[],
+  opts: { dt?: number; skipIndex?: number; maxTime?: number } = {},
+): Impact {
+  const dt = opts.dt ?? SHELL.step;
+  const maxTime = opts.maxTime ?? SHELL.maxFlightTime;
+  const p: Projectile = { ...start };
+  let t = 0;
+  while (t < maxTime) {
+    const prev = { x: p.x, y: p.y };
+    stepShell(p, wind, dt);
+    t += dt;
+    if (outOfBounds(p)) return { kind: 'gone', x: p.x, y: p.y, targetIndex: -1, time: t };
+    for (let i = 0; i < targets.length; i += 1) {
+      if (i === opts.skipIndex && t < SHELL.ownerGrace) continue;
+      const g = targets[i]!;
+      if (Math.hypot(p.x - g.x, p.y - g.y) < g.r) return { kind: 'tank', x: p.x, y: p.y, targetIndex: i, time: t };
+    }
+    if (p.x >= 0 && p.x <= WORLD.width && p.y >= walkY(terrain, p.x)) {
+      const c = groundCrossing(terrain, prev, p);
+      return { kind: 'ground', x: c.x, y: c.y, targetIndex: -1, time: t };
+    }
+  }
+  return { kind: 'gone', x: p.x, y: p.y, targetIndex: -1, time: t };
+}
+
+/** Damage for a tank whose centre is `distance` from the blast. */
+export function damageAt(distance: number): number {
+  if (distance >= SHELL.blastRadius) return 0;
+  if (distance <= SHELL.coreRadius) return SHELL.maxDamage;
+  const k = 1 - (distance - SHELL.coreRadius) / (SHELL.blastRadius - SHELL.coreRadius);
+  return Math.max(1, Math.round(SHELL.maxDamage * k));
+}
+
+/** Points along the first stretch of a shot, for the aiming preview. */
+export function previewPath(
+  terrain: readonly number[],
+  from: Vec,
+  angle: number,
+  power: number,
+  wind: number,
+  seconds: number,
+  every = 0.06,
+): Vec[] {
+  const p = launch(from, angle, power);
+  const out: Vec[] = [];
+  let acc = 0;
+  for (let t = 0; t < seconds; t += SHELL.step) {
+    stepShell(p, wind);
+    acc += SHELL.step;
+    if (outOfBounds(p) || (p.x >= 0 && p.x <= WORLD.width && p.y >= walkY(terrain, p.x))) break;
+    if (acc >= every) {
+      acc = 0;
+      out.push({ x: p.x, y: p.y });
+    }
+  }
+  return out;
+}

@@ -15,6 +15,43 @@ export interface TankState {
   fuel: number;
   alive: boolean;
   moving: boolean;
+  /** Barrel angle in degrees, world space: 0 points right, 90 up, 180 left. */
+  aim: number;
+  /** 10 to 100. Muzzle speed is proportional to it. */
+  power: number;
+}
+
+export type MatchPhase = 'aiming' | 'flight' | 'over';
+
+export interface ShellState {
+  id: number;
+  owner: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface BlastHit {
+  id: string;
+  damage: number;
+  killed: boolean;
+}
+
+/** An explosion that already happened. Clients dedupe by id. */
+export interface BlastEvent {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  owner: string;
+  hits: BlastHit[];
+}
+
+/** Both null means a draw. */
+export interface MatchResult {
+  winnerId: string | null;
+  winnerTeam: TeamId | null;
 }
 
 /** Sent often. Small on purpose. */
@@ -27,6 +64,10 @@ export interface MatchSnapshot {
   /** Negative blows left, positive blows right. */
   wind: number;
   maxFuel: number;
+  phase: MatchPhase;
+  shells: ShellState[];
+  blasts: BlastEvent[];
+  result: MatchResult | null;
   tanks: TankState[];
 }
 

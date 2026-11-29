@@ -1,8 +1,11 @@
 import Phaser from 'phaser';
-import { WORLD, type MatchInit } from '@irondune/shared';
+import { WORLD, previewPath, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { Effects, ensureFxTextures } from '../entities/effects';
+import { ShellView } from '../entities/ShellView';
 import { TankView } from '../entities/TankView';
 import { ensureTankTextures } from '../entities/tankTextures';
 import { hexToNumber } from '../game/colors';
+import { aimControl } from '../network/aimControl';
 import { matchStore, type CameraCommand } from '../network/matchStore';
 import { MAP_ART, type MapArt } from '../terrain/mapArt';
 import { TERRAIN_CANVAS, renderTerrain } from '../terrain/TerrainRenderer';
@@ -11,6 +14,9 @@ import { RIDGE_TEX, makeForegroundTextures, makeRidgeTexture } from '../terrain/
 const WORLD_TOP = -260;
 const WORLD_BOTTOM = 970;
 const MAX_ZOOM = 2.2;
+const ANGLE_RATE = 45; // degrees per second while a key is held
+const POWER_RATE = 36;
+const FINE = 0.2; // Shift slows adjustments down for precise shots
 
 /**
  * Draws the battlefield and moves the camera. It never decides anything:
@@ -28,6 +34,14 @@ export class BattleScene extends Phaser.Scene {
   private dust!: Phaser.GameObjects.Particles.ParticleEmitter;
   private dustClock = new Map<string, number>();
   private dragged = false;
+  private held = { ccw: false, cw: false, up: false, down: false, fine: false };
+  private acc = { angle: 0, power: 0 };
+  private effects!: Effects;
+  private shells = new Map<number, ShellView>();
+  private aimGfx!: Phaser.GameObjects.Graphics;
+  private primed = false;
+  private lastBlast = 0;
+  private focus: { x: number; y: number; until: number } | null = null;
 
   constructor() {
     super('battle');
@@ -38,6 +52,7 @@ export class BattleScene extends Phaser.Scene {
     this.art = MAP_ART[this.match.mapId];
     const state = matchStore.getState();
     for (const t of state?.tanks ?? []) ensureTankTextures(this, t.colorIndex);
+    ensureFxTextures(this);
 
     this.buildBackdrop();
     this.buildTerrain();
@@ -53,6 +68,9 @@ export class BattleScene extends Phaser.Scene {
         emitting: false,
       })
       .setDepth(22);
+
+    this.effects = new Effects(this, this.art, this.match.terrain);
+    this.aimGfx = this.add.graphics().setDepth(23);
 
     this.setupCamera();
     this.setupInput();
@@ -141,21 +159,31 @@ export class BattleScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     kb.addCapture('LEFT,RIGHT,UP,DOWN,SPACE');
     const set = (code: string, down: boolean) => {
-      if (code === 'ArrowLeft' || code === 'KeyA') this.keys.left = down;
-      else if (code === 'ArrowRight' || code === 'KeyD') this.keys.right = down;
-      else return false;
-      return true;
+      switch (code) {
+        case 'ArrowLeft': case 'KeyA': this.keys.left = down; return 'move';
+        case 'ArrowRight': case 'KeyD': this.keys.right = down; return 'move';
+        case 'KeyQ': this.held.ccw = down; return 'aim';
+        case 'KeyE': this.held.cw = down; return 'aim';
+        case 'ArrowUp': case 'KeyW': this.held.up = down; return 'aim';
+        case 'ArrowDown': case 'KeyS': this.held.down = down; return 'aim';
+        case 'ShiftLeft': case 'ShiftRight': this.held.fine = down; return 'aim';
+        default: return null;
+      }
     };
     kb.on('keydown', (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (set(e.code, true)) this.pushMove();
+      const kind = set(e.code, true);
+      if (kind === 'move') this.pushMove();
+      else if (kind) return;
+      else if (e.code === 'Space') aimControl.fire();
       else if (e.code === 'Enter') matchStore.send({ type: 'endTurn' });
     });
     kb.on('keyup', (e: KeyboardEvent) => {
-      if (set(e.code, false)) this.pushMove();
+      if (set(e.code, false) === 'move') this.pushMove();
     });
     this.game.events.on(Phaser.Core.Events.BLUR, () => {
       this.keys.left = this.keys.right = false;
+      this.held = { ccw: false, cw: false, up: false, down: false, fine: false };
       this.pushMove();
     });
 
@@ -189,12 +217,19 @@ export class BattleScene extends Phaser.Scene {
     const cam = this.cameras.main;
 
     if (state) {
+      const selfId = matchStore.getSelf();
+      if (!this.primed) this.prime(state);
+
       if (state.turn !== this.lastTurn) {
         this.lastTurn = state.turn;
         this.following = true; // each new turn pulls the camera back to the action
         this.lastSent = 0; // the server clears held movement on a new turn
+        this.focus = null;
         this.pushMove(true);
       }
+      this.applyHeldKeys(dt);
+      const draft = aimControl.getDraft();
+
       for (const t of state.tanks) {
         let v = this.views.get(t.id);
         if (!v) {
@@ -202,7 +237,7 @@ export class BattleScene extends Phaser.Scene {
           v = new TankView(this, t, this.match.terrain);
           this.views.set(t.id, v);
         }
-        v.update(t, dt, time, t.id === state.currentId);
+        v.update(t, dt, time, t.id === state.currentId, t.id === selfId && draft ? draft.angle : undefined);
         if (t.moving && t.alive) {
           const last = this.dustClock.get(t.id) ?? 0;
           if (time - last > 90) {
@@ -212,15 +247,112 @@ export class BattleScene extends Phaser.Scene {
           }
         }
       }
-      if (this.following && state.currentId) {
-        const v = this.views.get(state.currentId);
-        if (v) {
-          const k = Math.min(1, dt * 3.2);
-          cam.scrollX += (v.x - cam.width / 2 - cam.scrollX) * k;
-          cam.scrollY += (v.body.y - cam.height * 0.58 - cam.scrollY) * k;
+
+      this.syncShells(state, dt);
+      this.playBlasts(state, time);
+      this.drawPreview(state, selfId, draft);
+
+      if (this.following) {
+        const target = this.cameraTarget(state, time);
+        if (target) {
+          const k = Math.min(1, dt * target.speed);
+          cam.scrollX += (target.x - cam.width / 2 - cam.scrollX) * k;
+          cam.scrollY += (target.y - cam.height * 0.58 - cam.scrollY) * k;
         }
       }
     }
     cam.setZoom(cam.zoom + (this.zoomTarget - cam.zoom) * Math.min(1, dt * 8));
+  }
+
+  // ---------------------------------------------------------------- combat
+
+  /** The first snapshot we see may already hold old blasts and shells (joining mid-match). Do not replay them. */
+  private prime(state: MatchSnapshot): void {
+    this.primed = true;
+    this.lastBlast = state.blasts.reduce((m, b) => Math.max(m, b.id), 0);
+  }
+
+  /** Turns the held keys into aim changes, accumulating so tiny fine-tune steps are never lost. */
+  private applyHeldKeys(dt: number): void {
+    const h = this.held;
+    if (!aimControl.getDraft()) {
+      this.acc = { angle: 0, power: 0 };
+      return;
+    }
+    const k = h.fine ? FINE : 1;
+    this.acc.angle += (Number(h.ccw) - Number(h.cw)) * ANGLE_RATE * k * dt;
+    this.acc.power += (Number(h.up) - Number(h.down)) * POWER_RATE * k * dt;
+    const da = Math.abs(this.acc.angle) >= 0.1 ? this.acc.angle : 0;
+    const dp = Math.abs(this.acc.power) >= 0.1 ? this.acc.power : 0;
+    if (da || dp) {
+      aimControl.nudge(da, dp);
+      if (da) this.acc.angle = 0;
+      if (dp) this.acc.power = 0;
+    }
+  }
+
+  private syncShells(state: MatchSnapshot, dt: number): void {
+    const age = matchStore.getStateAge();
+    const live = new Set<number>();
+    for (const s of state.shells) {
+      live.add(s.id);
+      let v = this.shells.get(s.id);
+      if (!v) {
+        v = new ShellView(this, s, this.match.terrain);
+        this.shells.set(s.id, v);
+        const gun = this.views.get(s.owner);
+        if (gun) {
+          gun.kick();
+          const m = gun.muzzle();
+          this.effects.muzzleFlash(m.x, m.y);
+        }
+      }
+      v.update(s, age, state.wind, dt);
+    }
+    for (const [id, v] of this.shells) {
+      if (live.has(id)) continue;
+      v.destroy();
+      this.shells.delete(id);
+    }
+  }
+
+  private playBlasts(state: MatchSnapshot, time: number): void {
+    const cam = this.cameras.main;
+    for (const b of state.blasts) {
+      if (b.id <= this.lastBlast) continue;
+      this.lastBlast = Math.max(this.lastBlast, b.id);
+      const killed = b.hits.some((h) => h.killed);
+      this.effects.explosion(b.x, b.y, b.radius, killed);
+      this.effects.shake(Math.hypot(b.x - cam.midPoint.x, b.y - cam.midPoint.y), b.radius);
+      this.focus = { x: b.x, y: b.y, until: time + 1700 };
+      for (const h of b.hits) {
+        const v = this.views.get(h.id);
+        if (!v) continue;
+        this.effects.popup(v.x, v.body.y - 96, `-${h.damage}`, h.killed ? '#ff6a4d' : '#ffb06b');
+        if (h.killed) this.effects.popup(v.x, v.body.y - 128, 'DESTROYED', '#efe3c6', 18);
+      }
+    }
+  }
+
+  /** A dotted arc for the first moments of the shot the local player is lining up. */
+  private drawPreview(state: MatchSnapshot, selfId: string | null, draft: { angle: number; power: number } | null): void {
+    const g = this.aimGfx;
+    g.clear();
+    const v = selfId ? this.views.get(selfId) : undefined;
+    if (!draft || !v) return;
+    const pts = previewPath(this.match.terrain, v.muzzle(), draft.angle, draft.power, state.wind, 0.8, 0.05);
+    pts.forEach((p, i) => {
+      const fade = 1 - i / Math.max(1, pts.length);
+      g.fillStyle(0xf59a4d, 0.25 + 0.65 * fade).fillCircle(p.x, p.y, 2 + 1.6 * fade);
+    });
+  }
+
+  /** What the camera should look at, and how eagerly. */
+  private cameraTarget(state: MatchSnapshot, time: number): { x: number; y: number; speed: number } | null {
+    const first = state.shells[0] ? this.shells.get(state.shells[0].id) : undefined;
+    if (first) return { x: first.x, y: first.y, speed: 6 };
+    if (this.focus && time < this.focus.until) return { x: this.focus.x, y: this.focus.y, speed: 4 };
+    const cur = state.currentId ? this.views.get(state.currentId) : undefined;
+    return cur ? { x: cur.x, y: cur.body.y, speed: 3.2 } : null;
   }
 }

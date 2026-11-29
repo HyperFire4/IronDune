@@ -15,6 +15,10 @@ export type ClientMessage =
   | { type: 'returnToLobby' }
   /** Held movement direction. Only the current player's input has any effect. */
   | { type: 'input'; move: -1 | 0 | 1 }
+  /** Barrel angle in degrees (0 right, 90 up, 180 left) and power 10 to 100. Clamped by the server. */
+  | { type: 'aim'; angle: number; power: number }
+  /** Fire the standard shell with the current aim. One shot per turn. */
+  | { type: 'fire' }
   | { type: 'endTurn' };
 
 export type ErrorCode =
