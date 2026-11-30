@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMatchInit } from '../network/matchStore';
+import { fullscreenSupported } from '../platform/fullscreen';
 import { Hud } from './Hud';
 
 /** Hosts the Phaser canvas and lays the React HUD over it. */
@@ -38,6 +39,14 @@ export function MatchScreen() {
       {error && <p className="battle__loading">Could not start the battlefield: {error}</p>}
       <div className="battle__vignette" aria-hidden="true" />
       {ready && <Hud />}
+      <div className="rotate" role="alert">
+        <div>
+          <svg viewBox="0 0 64 64" className="rotate__icon" aria-hidden="true"><rect x="20" y="6" width="24" height="44" rx="4" /><path d="M32 44h0" /><path d="M10 40c0 10 8 16 18 16M24 54l4 2-2 4" /></svg>
+          <p className="rotate__title">Turn your phone sideways</p>
+          <p className="rotate__sub">Irondune is played in landscape.</p>
+          {!fullscreenSupported() && <p className="rotate__sub">On iPhone, for a fullscreen game: Share, then Add to Home Screen.</p>}
+        </div>
+      </div>
     </main>
   );
 }

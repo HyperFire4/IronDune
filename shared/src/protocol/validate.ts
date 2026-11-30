@@ -33,6 +33,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'startMatch':
     case 'returnToLobby':
     case 'fire':
+    case 'resync':
     case 'endTurn':
       return { type: raw.type };
     case 'input':

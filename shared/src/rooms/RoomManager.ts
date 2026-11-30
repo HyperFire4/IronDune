@@ -68,6 +68,7 @@ export class RoomManager {
       case 'input': return this.onInput(connId, msg);
       case 'aim': return this.onAim(connId, msg);
       case 'fire': return this.onFire(connId);
+      case 'resync': return this.onResync(connId);
       case 'endTurn': return this.onEndTurn(connId);
     }
   }
@@ -278,6 +279,13 @@ export class RoomManager {
     const { room, me } = ctx;
     if (!room.match || me.role !== 'player') return;
     if (room.match.setAim(me.id, msg.angle, msg.power)) room.pending = true;
+  }
+
+  private onResync(connId: string): void {
+    const ctx = this.ctx(connId);
+    if (!ctx?.room.match) return;
+    this.send(connId, { type: 'matchInit', init: ctx.room.match.init });
+    this.send(connId, { type: 'match', state: ctx.room.match.snapshot() });
   }
 
   private onFire(connId: string): void {

@@ -11,21 +11,32 @@ npm run dev            # http://localhost:5173
 ```
 Or just open the site and press **Play vs bot**: it runs entirely in the browser, no server needed.
 
-### Controls (Phase 4)
+### Controls
+**Aiming is drag-based, on mouse and touch alike.** Hold the left or right mouse button (or one finger) anywhere on the battlefield and drag:
+
+| Drag | Effect |
+| --- | --- |
+| up / down | raise / lower the barrel (angle) |
+| forward / back (the way your tank faces) | more / less power |
+| hold Shift while dragging | slow, fine adjustment (mouse) |
+
+A power arrow with an `angle · power` readout and a dotted preview arc show the shot while you drag. Fire with the Fire button or Space.
+The barrel stays on the side your tank faces; to shoot the other way, drive that way.
+
 | Action | Keyboard | Touch / mouse |
 | --- | --- | --- |
-| Drive | A / D or left / right arrows | on-screen arrows |
-| Aim barrel | Q (counter-clockwise) / E (clockwise) | drag the dial, or the ↺ ↻ buttons |
-| Power | W / S or up / down arrows | power slider, or − / + |
-| Fine adjust | hold Shift while aiming | − / + and ↺ ↻ move by 1 |
+| Drive | A / D or left / right arrows | on-screen arrows (touch) |
+| Aim | drag, or Q / E angle and W / S power | drag |
 | Fire | Space | Fire button |
 | End turn without firing | Enter | End turn button |
-| Look around | drag | drag |
-| Zoom | mouse wheel | + / − buttons |
-| Re-center camera | Follow button (also automatic each turn and while a shell flies) | same |
+| Zoom | mouse wheel | + / − buttons, or pinch with two fingers |
+| Camera | automatic | automatic |
 
-Angle is in degrees: 0 points right, 90 straight up, 180 points left. The tank turns round when the barrel crosses vertical.
-A dotted arc previews the first moments of your shot (it does not account for wind past that point or for hitting anything).
+**The camera is locked.** It stays put during a turn, moves when a tank drives, follows the shell and its impact, then moves to the next tank. You cannot pan it by hand; zoom still works.
+
+**Phones:** play in landscape. Starting a match (Play vs bot, or Start match as host) goes fullscreen and locks landscape where the browser allows it,
+and there is a Fullscreen button in the match HUD (guests use it). In portrait a "turn your phone sideways" screen appears.
+iPhone Safari cannot do fullscreen from a web page: use Share, then Add to Home Screen, and the game opens fullscreen and landscape (`client/public/manifest.webmanifest`).
 
 | Command | What it does |
 | --- | --- |
@@ -91,4 +102,20 @@ When it lands and the dust settles (about 1.3 s) the turn passes on. The match e
   client flies shells forward between snapshots with the same physics and plays each blast once (deduped by id).
 - **2.5D**: the ground is a plane. Shells and tanks collide with the middle of the ground's visible top surface, shells cast a shadow
   that slides along it and shrinks with height, and shockwaves and scorch marks are drawn flattened onto it.
-- Terrain does not change yet: craters arrive in Phase 6.
+- **Terrain does change now**: see "Craters" below.
+
+## Craters
+A shell that hits the ground digs a crater. Its size comes from the ammo, in `AMMO` (`shared/src/constants/ammo.ts`), next to the damage numbers:
+
+| Ammo | Damage (centre) | Blast radius | Crater (radius / depth) |
+| --- | --- | --- | --- |
+| Standard shell | 35 | 76 | 64 / 32 |
+| Nuke (engine only for now) | 100 | 230 | 210 / 105 |
+
+Players can only fire the standard shell until Phase 6 adds the ammo picker. Adding ammo means adding a row to `AMMO`; its crater, damage and blast all follow.
+
+- **Shape**: a smooth bowl, deepest in the middle and level with the old ground at the rim, so there is never a step. On a slope it follows the slope. Walls stay well under `MATCH.maxClimb`, so tanks can always drive out (this is tested for every ammo).
+- **Air bursts**: a shell that bursts above the ground (hitting a tank, say) digs a smaller crater, in proportion to how high it burst. Too high up, or off the map, and there is no crater.
+- **Tanks** drop into the new ground (a short fall animation on the client). Shells, the bot's planner and the aiming preview all read the live terrain, so craters change what shots are possible.
+- **Staying in sync**: the server digs the crater, then every snapshot carries it. Each crater is numbered, and clients apply them once, in order, with the same function (`carveCrater`), so the terrain matches on every screen. Craters are applied the moment a message arrives, not when a frame is drawn, so a backgrounded phone tab cannot miss one. If a client ever does fall behind it says so (`resync`) and the server resends the whole terrain. Joining mid-match also works, because the terrain you are sent already contains every crater.
+- **Drawing**: only the strip of ground around a crater is repainted (about a tenth of a second of work at most, far less for a normal shell). The charred look is worked out from how far the ground has dropped below its original shape, so it needs no extra data. The strata keep following the original ground, so a crater cuts across the layers.

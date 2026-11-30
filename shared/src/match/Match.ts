@@ -1,12 +1,13 @@
-import { AIM, MATCH, SHELL, WORLD } from '../constants';
+import { AIM, AMMO, CRATER_MIN_SCALE, MATCH, SHELL, WORLD, type AmmoId, type AmmoSpec } from '../constants';
 import {
   clamp, damageAt, facingForAngle, groundCrossing, launch, muzzlePoint, outOfBounds, stepShell,
   tankHitCenter, walkY,
 } from '../gameRules/ballistics';
+import { carveCrater } from '../gameRules/craters';
 import { TurnQueue } from '../gameRules/turns';
 import { generateTerrain, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
 import type {
-  BlastEvent, BlastHit, MatchInit, MatchPhase, MatchResult, MatchSnapshot, RoomSettings, ShellState,
+  BlastEvent, BlastHit, Crater, MatchInit, MatchPhase, MatchResult, MatchSnapshot, RoomSettings, ShellState,
   TankState, TeamId,
 } from '../types';
 
@@ -65,6 +66,7 @@ export class Match {
       width: WORLD.width,
       height: WORLD.height,
       terrain: this.terrain,
+      terrainVersion: 0,
       maxFuel: MATCH.maxFuel,
       maxHp: MATCH.maxHp,
     };
@@ -122,14 +124,15 @@ export class Match {
   }
 
   /** One shell per turn. The turn passes on by itself once the shell has landed. */
-  fire(playerId: string): boolean {
+  fire(playerId: string, ammo: AmmoId = 'standard'): boolean {
+    if (!(ammo in AMMO)) return false;
     const t = this.activeTank(playerId);
     if (!t) return false;
     t.move = 0;
     t.moving = false;
     const from = muzzlePoint(this.terrain, t.x, t.facing, t.aim);
     const p = launch(from, t.aim, t.power);
-    this.shells.push({ id: this.nextShellId++, owner: t.id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, age: 0 });
+    this.shells.push({ id: this.nextShellId++, owner: t.id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, ammo, age: 0 });
     this.stage = 'flight';
     this.stepAcc = 0;
     return true;
@@ -206,8 +209,10 @@ export class Match {
         y: Math.round(s.y * 10) / 10,
         vx: Math.round(s.vx * 10) / 10,
         vy: Math.round(s.vy * 10) / 10,
+        ammo: s.ammo,
       })),
       blasts: this.blasts.map(({ age: _age, ...b }) => b),
+      terrainVersion: this.init.terrainVersion,
       result: this.result,
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
@@ -264,12 +269,12 @@ export class Match {
       if (outOfBounds(s) || s.age > SHELL.maxFlightTime) continue; // flew off the map: a miss
       const hit = this.tankHit(s);
       if (hit) {
-        this.explode(s.x, s.y, s.owner);
+        this.explode(s.x, s.y, s.owner, s.ammo);
         continue;
       }
       if (s.x >= 0 && s.x <= WORLD.width && s.y >= walkY(this.terrain, s.x)) {
         const c = groundCrossing(this.terrain, prev, s);
-        this.explode(c.x, c.y, s.owner);
+        this.explode(c.x, c.y, s.owner, s.ammo);
         continue;
       }
       survivors.push(s);
@@ -291,13 +296,15 @@ export class Match {
     return undefined;
   }
 
-  private explode(x: number, y: number, owner: string): void {
+  private explode(x: number, y: number, owner: string, ammoId: AmmoId): void {
+    const ammo = AMMO[ammoId];
     const ownerTank = this.tanks.get(owner);
     const hits: BlastHit[] = [];
+    // Damage is worked out against the ground as it was a moment ago, before this blast digs it up.
     for (const t of this.tanks.values()) {
       if (!t.alive) continue;
       const c = tankHitCenter(this.terrain, t);
-      let damage = damageAt(Math.hypot(x - c.x, y - c.y));
+      let damage = damageAt(Math.hypot(x - c.x, y - c.y), ammo);
       const spared =
         !MATCH.friendlyFire && t.id !== owner && t.team !== null && t.team === ownerTank?.team;
       if (spared) damage = 0;
@@ -307,15 +314,38 @@ export class Match {
       if (killed) t.alive = false;
       hits.push({ id: t.id, damage, killed });
     }
+    const crater = this.dig(x, y, ammo);
     this.blasts.push({
       id: this.nextBlastId++,
       x: Math.round(x * 10) / 10,
       y: Math.round(y * 10) / 10,
-      radius: SHELL.blastRadius,
+      radius: ammo.blastRadius,
       owner,
+      ammo: ammo.id,
       hits,
+      crater,
       age: 0,
     });
+  }
+
+  /**
+   * A blast on the ground digs a crater sized by its ammo. One that bursts above the ground (on a
+   * tank, say) digs a smaller one, and too high up digs none. Tanks then settle onto the new ground.
+   */
+  private dig(x: number, y: number, ammo: AmmoSpec): Crater | null {
+    const cx = Math.round(Math.min(WORLD.width, Math.max(0, x)) * 10) / 10;
+    const ground = walkY(this.terrain, cx);
+    const scale = 1 - Math.max(0, ground - y) / ammo.blastRadius;
+    if (scale < CRATER_MIN_SCALE) return null;
+    const radius = Math.round(ammo.crater.radius * scale * 10) / 10;
+    const depth = Math.round(ammo.crater.depth * scale * 10) / 10;
+    if (!carveCrater(this.terrain, { x: cx, radius, depth })) return null;
+    this.init.terrainVersion += 1;
+    for (const t of this.tanks.values()) {
+      t.y = surfaceY(this.terrain, t.x);
+      t.angle = surfaceAngle(this.terrain, t.x);
+    }
+    return { n: this.init.terrainVersion, x: cx, y: Math.round(ground * 10) / 10, radius, depth };
   }
 
   /** Ends the match if one side (or nobody) is left. Returns true when it did. */

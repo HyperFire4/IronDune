@@ -8,6 +8,7 @@ const TURRET_Y = -26;
 const BARREL_X = TANK.pivotX;
 const BARREL_Y = TANK.pivotY;
 const RECOIL = 7;
+const FALL_GRAVITY = 900;
 
 /**
  * One tank. The physics body lives on the server; this is only the picture.
@@ -31,6 +32,9 @@ export class TankView {
   private aimShown: number;
   private facing: 1 | -1;
   private recoil = 0;
+  /** The ground height the tank is actually drawn at. It lags the terrain when a crater opens under it. */
+  private groundShown: number;
+  private fallSpeed = 0;
 
   constructor(scene: Phaser.Scene, s: TankState, private readonly terrain: number[]) {
     const k = tankKeys(s.colorIndex);
@@ -39,6 +43,7 @@ export class TankView {
     this.sx = s.facing * SCALE;
     this.aimShown = s.aim;
     this.facing = s.facing;
+    this.groundShown = surfaceY(terrain, s.x);
 
     this.shadow = scene.add.image(0, 3, 'tank-shadow').setDisplaySize(104, 16);
     this.barrel = scene.add.image(BARREL_X, BARREL_Y, 'tank-barrel').setOrigin(0, 0.5).setDisplaySize(TANK.barrelLength, 9.5);
@@ -89,7 +94,16 @@ export class TankView {
   update(s: TankState, dt: number, time: number, isCurrent: boolean, aimOverride?: number): void {
     const k = Math.min(1, dt * 14);
     this.x = Math.abs(s.x - this.x) > 90 ? s.x : this.x + (s.x - this.x) * k;
-    const ground = surfaceY(this.terrain, this.x);
+    // If a crater has opened under the tank, it drops into it instead of snapping down.
+    const target = surfaceY(this.terrain, this.x);
+    if (this.groundShown < target - 0.5) {
+      this.fallSpeed += FALL_GRAVITY * dt;
+      this.groundShown = Math.min(target, this.groundShown + this.fallSpeed * dt);
+    } else {
+      this.groundShown = target;
+      this.fallSpeed = 0;
+    }
+    const ground = this.groundShown;
     this.ang += (surfaceAngle(this.terrain, this.x) - this.ang) * Math.min(1, dt * 12);
     const bob = s.moving ? Math.sin(time * 0.045) * 0.7 : 0;
     // Stand in the middle of the ground's visible top surface, not on its front edge.

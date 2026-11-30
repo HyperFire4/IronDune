@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Match, type MatchPlayer } from './Match';
 import { BotBrain } from './bot';
 import { planShot } from './aiming';
-import { AIM, MAP_IDS, MATCH, SHELL, TANK, WORLD } from '../constants';
+import { AIM, AMMO, MAP_IDS, MATCH, SHELL, TANK, WORLD } from '../constants';
 import { surfaceAngle } from '../gameRules/terrain';
 import { walkY } from '../gameRules/ballistics';
 import { applySettingsPatch, defaultSettings } from '../gameRules/lobby';
@@ -10,6 +10,7 @@ import { generateTerrain } from '../gameRules/terrain';
 import {
   barrelRotation, damageAt, launch, muzzlePoint, simulateShell, previewPath,
 } from '../gameRules/ballistics';
+import { AIM_DRAG, applyAimDrag } from '../gameRules/aimDrag';
 import { parseClientMessage } from '../protocol/validate';
 import { RoomManager } from '../rooms/RoomManager';
 import type { ServerMessage } from '../protocol/messages';
@@ -104,10 +105,10 @@ describe('firing', () => {
   it('a shell that leaves the map is a miss: no blast, turn still passes', () => {
     const m = new Match([P('a'), P('b')], cfg());
     const me = tank(m, 'a');
-    m.setAim('a', me.facing === 1 ? 5 : 175, 100); // flat and fast, away over the edge
+    m.setAim('a', me.facing === 1 ? 135 : 45, 100); // backwards over the nearest edge
     m.fire('a');
     finishShot(m);
-    expect(m.peek().blasts.length === 0 || m.peek().blasts[0]!.hits.length === 0).toBe(true);
+    expect(m.peek().blasts).toHaveLength(0);
     expect(m.current).toBe('b');
   });
 
@@ -155,11 +156,13 @@ describe('barrel art matches the server', () => {
 
 describe('damage', () => {
   it('is full at the core, fades to nothing at the blast radius', () => {
-    expect(damageAt(0)).toBe(SHELL.maxDamage);
-    expect(damageAt(SHELL.coreRadius)).toBe(SHELL.maxDamage);
-    expect(damageAt(SHELL.blastRadius)).toBe(0);
+    const a = AMMO.standard;
+    expect(damageAt(0)).toBe(a.damage);
+    expect(damageAt(a.coreRadius)).toBe(a.damage);
+    expect(damageAt(a.blastRadius)).toBe(0);
     expect(damageAt(52)).toBeGreaterThan(0);
-    expect(damageAt(52)).toBeLessThan(SHELL.maxDamage);
+    expect(damageAt(52)).toBeLessThan(a.damage);
+    expect(damageAt(100, AMMO.nuke)).toBeGreaterThan(damageAt(100)); // bigger ammo reaches further
   });
 
   it('a well aimed shot hurts the target and reports the hit', () => {
@@ -239,7 +242,7 @@ describe('planner and bot', () => {
         const foe = s.tanks[1 + (i % 2)]!;
         const plan = planShot(m.init.terrain, me, foe, s.tanks, wind, (t) => t.id === me.id);
         total += 1;
-        if (plan.score < SHELL.blastRadius * 0.6) ok += 1;
+        if (plan.score < AMMO.standard.blastRadius * 0.6) ok += 1;
       }
     }
     expect(ok / total).toBeGreaterThan(0.85);
@@ -320,5 +323,51 @@ describe('a whole game through the room, as the browser plays it', () => {
     expect(botShots).toBeGreaterThan(0); // the bot fired at least once
     expect(end.phase).toBe('over');
     expect(end.tanks.some((t) => !t.alive)).toBe(true);
+  });
+});
+
+describe('drag to aim', () => {
+  const base = { angle: 45, power: 60, facing: 1 as const, dx: 0, dy: 0, touch: false, fine: false };
+
+  it('moving up raises the barrel, down lowers it, for both facings', () => {
+    expect(applyAimDrag({ ...base, dy: -50 }).angle).toBeGreaterThan(45);
+    expect(applyAimDrag({ ...base, dy: 50 }).angle).toBeLessThan(45);
+    const left = { ...base, facing: -1 as const, angle: 135 };
+    expect(applyAimDrag({ ...left, dy: -50 }).angle).toBeLessThan(135); // up means closer to vertical
+    expect(applyAimDrag({ ...left, dy: 50 }).angle).toBeGreaterThan(135);
+  });
+
+  it('forward adds power and backward takes it away, whichever way the tank faces', () => {
+    expect(applyAimDrag({ ...base, dx: 40 }).power).toBeGreaterThan(60);
+    expect(applyAimDrag({ ...base, dx: -40 }).power).toBeLessThan(60);
+    const left = { ...base, facing: -1 as const, angle: 135 };
+    expect(applyAimDrag({ ...left, dx: -40 }).power).toBeGreaterThan(60);
+    expect(applyAimDrag({ ...left, dx: 40 }).power).toBeLessThan(60);
+  });
+
+  it('mirrors exactly between facings', () => {
+    const r = applyAimDrag({ ...base, dx: 33, dy: -21 });
+    const l = applyAimDrag({ ...base, facing: -1, angle: 135, dx: -33, dy: -21 });
+    expect(l.angle).toBeCloseTo(180 - r.angle, 6);
+    expect(l.power).toBeCloseTo(r.power, 6);
+  });
+
+  it('never leaves the allowed range, and never crosses vertical', () => {
+    expect(applyAimDrag({ ...base, dy: -9999 }).angle).toBe(90);
+    expect(applyAimDrag({ ...base, dy: 9999 }).angle).toBe(0);
+    expect(applyAimDrag({ ...base, facing: -1, angle: 135, dy: -9999 }).angle).toBe(90);
+    expect(applyAimDrag({ ...base, facing: -1, angle: 135, dy: 9999 }).angle).toBe(180);
+    expect(applyAimDrag({ ...base, dx: 9999 }).power).toBe(AIM.maxPower);
+    expect(applyAimDrag({ ...base, dx: -9999 }).power).toBe(AIM.minPower);
+  });
+
+  it('fine mode is slower and touch is a little quicker than mouse', () => {
+    const move = (o: object) => applyAimDrag({ ...base, dy: -30, ...o }).angle - 45;
+    expect(move({ fine: true })).toBeCloseTo(move({}) * AIM_DRAG.fine, 6);
+    expect(move({ touch: true })).toBeGreaterThan(move({}));
+  });
+
+  it('standing still changes nothing', () => {
+    expect(applyAimDrag(base)).toEqual({ angle: 45, power: 60 });
   });
 });

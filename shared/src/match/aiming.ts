@@ -1,4 +1,4 @@
-import { AIM, SHELL } from '../constants';
+import { AIM, AMMO } from '../constants';
 import {
   facingForAngle, launch, muzzlePoint, simulateShell, tankTarget, type Target,
 } from '../gameRules/ballistics';
@@ -42,7 +42,7 @@ export function planShot(
     targets.forEach((g, i) => {
       if (!spared[i]) return;
       const d = Math.hypot(hit.x - g.x, hit.y - g.y);
-      if (d < SHELL.blastRadius) s += 160 * (1 - d / SHELL.blastRadius);
+      if (d < AMMO.standard.blastRadius) s += 160 * (1 - d / AMMO.standard.blastRadius);
     });
     return s;
   };

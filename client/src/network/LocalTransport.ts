@@ -12,7 +12,9 @@ export class LocalTransport implements Transport {
   readonly kind = 'local' as const;
   private readonly listeners = new Set<(msg: ServerMessage) => void>();
   private readonly manager = new RoomManager((_connId, msg) => {
-    queueMicrotask(() => this.listeners.forEach((l) => l(msg)));
+    // Over a real connection the terrain is copied by the wire. Do the same here, so the client's terrain is its own.
+    const out = msg.type === 'matchInit' ? { ...msg, init: structuredClone(msg.init) } : msg;
+    queueMicrotask(() => this.listeners.forEach((l) => l(out)));
   });
 
   private lastTick = performance.now();

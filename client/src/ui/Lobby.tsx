@@ -1,3 +1,4 @@
+import { enterFullscreenOnTouch } from '../platform/fullscreen';
 import { useState } from 'react';
 import { checkStart } from '@irondune/shared';
 import { useSession } from '../state/session';
@@ -62,7 +63,7 @@ export function Lobby() {
       <footer className="lobby__foot">
         {isHost ? (
           <>
-            <Button variant="primary" disabled={!check.ok} onClick={() => send({ type: 'startMatch' })}>Start match</Button>
+            <Button variant="primary" disabled={!check.ok} onClick={() => { enterFullscreenOnTouch(); send({ type: 'startMatch' }); }}>Start match</Button>
             <p className="lobby__why" role="status">{check.ok ? 'Everyone is ready.' : check.reason}</p>
           </>
         ) : me?.role === 'player' ? (

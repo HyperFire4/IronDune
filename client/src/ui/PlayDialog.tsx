@@ -1,3 +1,4 @@
+import { enterFullscreenOnTouch } from '../platform/fullscreen';
 import { useState, type FormEvent } from 'react';
 import { NAME_MAX_LENGTH, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@irondune/shared';
 import { callsignOrDefault, getSettings, updateSettings, useSettings } from '../state/settings';
@@ -24,7 +25,10 @@ export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; in
     e.preventDefault();
     if (!codeOk) return;
     const name = callsignOrDefault(getSettings());
-    if (kind === 'bot') startSolo(name);
+    if (kind === 'bot') {
+      enterFullscreenOnTouch();
+      startSolo(name);
+    }
     else if (kind === 'create') void createRoom(name);
     else void joinRoom(code, name);
     onClose();

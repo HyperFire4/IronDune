@@ -1,3 +1,4 @@
+import type { AmmoId } from '../constants/ammo';
 import type { MapId, TeamId } from './room';
 
 export interface TankState {
@@ -30,6 +31,20 @@ export interface ShellState {
   y: number;
   vx: number;
   vy: number;
+  ammo: AmmoId;
+}
+
+/**
+ * A hole in the ground. `n` counts craters in the order they happened (1, 2, 3...), so a client
+ * can tell whether it has this one already, and notice if it missed one.
+ */
+export interface Crater {
+  n: number;
+  x: number;
+  /** Where the shell struck, on the ground plane. */
+  y: number;
+  radius: number;
+  depth: number;
 }
 
 export interface BlastHit {
@@ -45,7 +60,10 @@ export interface BlastEvent {
   y: number;
   radius: number;
   owner: string;
+  ammo: AmmoId;
   hits: BlastHit[];
+  /** Set when the blast dug into the ground. Clients carve the same hole into their own terrain. */
+  crater: Crater | null;
 }
 
 /** Both null means a draw. */
@@ -67,6 +85,8 @@ export interface MatchSnapshot {
   phase: MatchPhase;
   shells: ShellState[];
   blasts: BlastEvent[];
+  /** How many craters the ground has taken so far. A client behind this has missed one and must resync. */
+  terrainVersion: number;
   result: MatchResult | null;
   tanks: TankState[];
 }
@@ -78,6 +98,8 @@ export interface MatchInit {
   height: number;
   /** Ground surface height (y, downward) for every integer x from 0 to width. */
   terrain: number[];
+  /** How many craters are already carved into `terrain`. */
+  terrainVersion: number;
   maxFuel: number;
   maxHp: number;
 }

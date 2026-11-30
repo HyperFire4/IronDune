@@ -53,10 +53,6 @@ export const SHELL = {
   /** A shell cannot hit its own tank for this long after leaving the barrel. */
   ownerGrace: 0.15,
   tankHitRadius: 28,
-  /** Full damage inside this distance of a tank's centre. */
-  coreRadius: 28,
-  blastRadius: 76,
-  maxDamage: 35,
   /** Pause after the last blast so everyone sees the result. */
   settleTime: 1.3,
   /** How long a blast stays in snapshots, so late or dropped packets still show it. */

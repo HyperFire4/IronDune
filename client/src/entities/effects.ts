@@ -102,29 +102,31 @@ export class Effects {
       .setDepth(FX_DEPTH);
   }
 
-  explosion(x: number, y: number, radius: number, big: boolean): void {
+  /**
+   * `craterRadius` is 0 when the blast dug nothing. The dirt thrown up grows with the hole,
+   * so a nuke throws a lot more than a shell.
+   */
+  explosion(x: number, y: number, radius: number, big: boolean, craterRadius = 0): void {
     const s = this.scene;
     const groundY = walkY(this.terrain, Math.min(1600, Math.max(0, x)));
     const k = big ? 2 : 1;
+    const size = Math.max(0.6, radius / 76); // 1 for a standard shell
 
-    // The ground is a receding plane, so the shockwave and scorch lie flat on it.
+    // The ground is a receding plane, so the shockwave lies flat on it.
     const ring = s.add.image(x, groundY, 'fx-ring').setDepth(12).setAlpha(0.8).setTint(0xfff0c8).setScale(0.15, 0.04);
     s.tweens.add({
       targets: ring, scaleX: (radius * k) / 52, scaleY: (radius * k) / 52 * 0.28, alpha: 0, duration: 520, ease: 'Cubic.easeOut',
       onComplete: () => ring.destroy(),
     });
-    const scorch = s.add.image(x, groundY + 2, 'fx-soft').setDepth(11).setTint(0x000000).setAlpha(0.55)
-      .setDisplaySize(radius * 1.5 * k, radius * 0.42 * k);
-    s.tweens.add({ targets: scorch, alpha: 0, duration: 7000, ease: 'Quad.easeIn', onComplete: () => scorch.destroy() });
 
     const flash = s.add.image(x, y, 'fx-soft').setDepth(FX_DEPTH + 2).setBlendMode(Phaser.BlendModes.ADD)
       .setTint(0xffe3a0).setScale((radius / 28) * k);
     s.tweens.add({ targets: flash, scale: flash.scale * 1.5, alpha: 0, duration: 190, onComplete: () => flash.destroy() });
 
     this.fire.explode(Math.round((14 + radius / 4) * k), x, y);
-    this.embers.explode(Math.round(12 * k), x, y);
-    this.chunks.explode(Math.round(9 * k), x, groundY);
-    this.smoke.explode(Math.round(7 * k), x, y);
+    this.embers.explode(Math.round(12 * k * Math.sqrt(size)), x, y);
+    this.chunks.explode(Math.round((9 + craterRadius / 5) * k), x, groundY);
+    this.smoke.explode(Math.round(7 * k * Math.sqrt(size)), x, y);
   }
 
   muzzleFlash(x: number, y: number): void {

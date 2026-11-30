@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { aimControl, useAimDraft, type AimDraft } from '../network/aimControl';
 import { matchStore, useMatchState } from '../network/matchStore';
+import { isTouchDevice, useFullscreen } from '../platform/fullscreen';
 import { useSession } from '../state/session';
-import { AimPanel } from './AimPanel';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 
@@ -28,6 +29,26 @@ function WindGauge({ wind }: { wind: number }) {
       <span className="wind__value">{Math.abs(wind)}</span>
     </div>
   );
+}
+
+const TIP_KEY = 'irondune.aimTip';
+const readFlag = () => { try { return localStorage.getItem(TIP_KEY) === '1'; } catch { return false; } };
+
+/** Shown on touch devices until the player has aimed once. */
+function AimTip({ show }: { show: boolean }) {
+  const draft = useAimDraft();
+  const [done, setDone] = useState(readFlag);
+  const first = useRef<AimDraft | null>(null);
+  useEffect(() => {
+    if (!show || done || !draft) return;
+    if (!first.current) { first.current = draft; return; }
+    if (draft.angle !== first.current.angle || draft.power !== first.current.power) {
+      setDone(true);
+      try { localStorage.setItem(TIP_KEY, '1'); } catch { /* private mode */ }
+    }
+  }, [show, done, draft]);
+  if (!show || done || !draft) return null;
+  return <p className="aim-tip" role="status">Drag your thumb on the battlefield to aim.<br />Up / down = angle · side to side = power</p>;
 }
 
 function ResultPanel() {
@@ -100,6 +121,8 @@ export function Hud() {
   const turnText = state.phase === 'over' ? 'Match over' : !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
   const sub = state.phase === 'flight' ? 'Shell away' : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
   const isHost = room.hostId === playerId;
+  const fullscreen = useFullscreen();
+  const touch = isTouchDevice();
 
   return (
     <div className="hud">
@@ -114,6 +137,11 @@ export function Hud() {
 
       <div className="hud__tr">
         <div className="plate hud__wind"><WindGauge wind={state.wind} /></div>
+        {touch && fullscreen.supported && (
+          <Button variant="ghost" small onClick={(e) => { e.currentTarget.blur(); fullscreen.toggle(); }}>
+            {fullscreen.active ? 'Exit full' : 'Fullscreen'}
+          </Button>
+        )}
         <Button variant="ghost" small onClick={() => setMenu(true)}>Menu</Button>
       </div>
 
@@ -127,9 +155,9 @@ export function Hud() {
         <div className="zoom" role="group" aria-label="Camera">
           <button type="button" aria-label="Zoom out" onClick={() => matchStore.camera({ type: 'zoom', factor: 0.8 })}>−</button>
           <button type="button" aria-label="Zoom in" onClick={() => matchStore.camera({ type: 'zoom', factor: 1.25 })}>+</button>
-          <button type="button" className="zoom__follow" onClick={() => matchStore.camera({ type: 'follow' })}>Follow</button>
         </div>
-        {mine?.alive && <Button variant="primary" disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
+        {mine?.alive && <Button disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
+        {canAct && <Button variant="primary" className="fire" onClick={(e) => { e.currentTarget.blur(); aimControl.fire(); }}>Fire</Button>}
       </div>
 
       {mine?.alive && (
@@ -138,8 +166,12 @@ export function Hud() {
           <HoldButton label="Drive right" move={1}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8" /></svg></HoldButton>
         </div>
       )}
-      {canAct && <AimPanel />}
-      <p className="hud__hint">A / D drive · Q / E aim · W / S power · Shift = fine · Space fires · Enter ends turn · drag to look, scroll to zoom</p>
+      <AimTip show={canAct && touch} />
+      <p className="hud__hint">
+        {canAct
+          ? 'Hold click and drag to aim: up / down = angle, forward / back = power · Shift = fine · Space fires · A / D drive · Enter ends turn'
+          : 'The camera follows the action · scroll to zoom'}
+      </p>
 
       {banner !== null && current && (
         <div className="banner" key={banner} style={{ ['--tone' as string]: color(current) }} aria-hidden="true">

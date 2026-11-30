@@ -49,3 +49,4 @@ export const BOT_NAMES = [
 
 export const DEFAULT_PLAYER_NAME = 'Commander';
 export * from './match';
+export * from './ammo';

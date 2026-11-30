@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { WORLD, previewPath, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { WORLD, applyAimDrag, previewPath, type MatchInit, type MatchSnapshot, type Span } from '@irondune/shared';
 import { Effects, ensureFxTextures } from '../entities/effects';
 import { ShellView } from '../entities/ShellView';
 import { TankView } from '../entities/TankView';
@@ -8,15 +8,16 @@ import { hexToNumber } from '../game/colors';
 import { aimControl } from '../network/aimControl';
 import { matchStore, type CameraCommand } from '../network/matchStore';
 import { MAP_ART, type MapArt } from '../terrain/mapArt';
-import { TERRAIN_CANVAS, renderTerrain } from '../terrain/TerrainRenderer';
+import { TERRAIN_CANVAS, TerrainPainter } from '../terrain/TerrainRenderer';
 import { RIDGE_TEX, makeForegroundTextures, makeRidgeTexture } from '../terrain/scenery';
 
 const WORLD_TOP = -260;
 const WORLD_BOTTOM = 970;
 const MAX_ZOOM = 2.2;
-const ANGLE_RATE = 45; // degrees per second while a key is held
+const ANGLE_RATE = 45; // keyboard aiming: degrees per second while a key is held
 const POWER_RATE = 36;
 const FINE = 0.2; // Shift slows adjustments down for precise shots
+const FONT = '"Saira Stencil One", "Barlow Condensed", sans-serif';
 
 /**
  * Draws the battlefield and moves the camera. It never decides anything:
@@ -26,14 +27,19 @@ export class BattleScene extends Phaser.Scene {
   private match!: MatchInit;
   private art!: MapArt;
   private views = new Map<string, TankView>();
-  private following = true;
   private zoomTarget = 1;
   private keys = { left: false, right: false };
   private lastSent: -1 | 0 | 1 = 0;
   private lastTurn = -1;
   private dust!: Phaser.GameObjects.Particles.ParticleEmitter;
   private dustClock = new Map<string, number>();
-  private dragged = false;
+  /** The pointer currently dragging the aim, if any. */
+  private dragId: number | null = null;
+  private pinchDist = 0;
+  private cursor = 'default';
+  private aimText!: Phaser.GameObjects.Text;
+  private painter!: TerrainPainter;
+  private terrainTex!: Phaser.Textures.CanvasTexture;
   private held = { ccw: false, cw: false, up: false, down: false, fine: false };
   private acc = { angle: 0, power: 0 };
   private effects!: Effects;
@@ -71,6 +77,12 @@ export class BattleScene extends Phaser.Scene {
 
     this.effects = new Effects(this, this.art, this.match.terrain);
     this.aimGfx = this.add.graphics().setDepth(23);
+    this.aimText = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '22px', color: '#ffd9a0', stroke: '#12150f', strokeThickness: 5 })
+      .setOrigin(0.5, 1)
+      .setDepth(41)
+      .setResolution(2)
+      .setVisible(false);
 
     this.setupCamera();
     this.setupInput();
@@ -96,8 +108,11 @@ export class BattleScene extends Phaser.Scene {
   private buildTerrain(): void {
     const { width, height } = TERRAIN_CANVAS;
     const tex = this.textures.createCanvas('terrain', width, height)!;
-    renderTerrain(tex.getContext(), this.match, this.art);
+    this.terrainTex = tex;
+    this.painter = new TerrainPainter(this.match, this.art);
+    this.painter.paint(tex.getContext());
     tex.refresh();
+    matchStore.takeDirty(); // the first paint already has every crater so far
     this.add.image(-TERRAIN_CANVAS.offsetX, 0, 'terrain').setOrigin(0, 0).setDepth(10);
   }
 
@@ -146,7 +161,6 @@ export class BattleScene extends Phaser.Scene {
 
   private onCameraCommand(cmd: CameraCommand): void {
     if (cmd.type === 'follow') {
-      this.following = true;
       this.zoomTarget = this.defaultZoom();
     } else {
       this.zoomTarget = Math.min(MAX_ZOOM, Math.max(this.minZoom(), this.zoomTarget * cmd.factor));
@@ -190,16 +204,70 @@ export class BattleScene extends Phaser.Scene {
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) =>
       this.onCameraCommand({ type: 'zoom', factor: dy > 0 ? 0.9 : 1.1 }),
     );
-    this.input.on('pointerdown', () => (this.dragged = false));
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (!p.isDown) return;
-      const cam = this.cameras.main;
-      if (!this.dragged && Math.hypot(p.x - p.downX, p.y - p.downY) < 8) return;
-      this.dragged = true;
-      this.following = false;
-      cam.scrollX -= (p.x - p.prevPosition.x) / cam.zoom;
-      cam.scrollY -= (p.y - p.prevPosition.y) / cam.zoom;
+
+    // Aiming: hold left or right mouse button (or one finger) and drag.
+    // Up and down set the angle, forward and back set the power. The camera never pans by hand.
+    this.input.mouse?.disableContextMenu();
+    this.input.addPointer(1); // a second finger, for pinch zoom
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.dragId !== null || this.pinching() || !aimControl.getDraft()) return;
+      if (!p.wasTouch && !p.leftButtonDown() && !p.rightButtonDown()) return;
+      this.dragId = p.id;
     });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (this.updatePinch()) return;
+      if (this.dragId !== p.id || !p.isDown) return;
+      const draft = aimControl.getDraft();
+      if (!draft) {
+        this.dragId = null;
+        return;
+      }
+      const next = applyAimDrag({
+        angle: draft.angle,
+        power: draft.power,
+        facing: this.selfFacing(),
+        dx: p.x - p.prevPosition.x,
+        dy: p.y - p.prevPosition.y,
+        touch: p.wasTouch,
+        fine: this.held.fine,
+      });
+      aimControl.edit(next.angle, next.power);
+    });
+    const release = (p?: Phaser.Input.Pointer) => {
+      if (!p || p.id === this.dragId) this.dragId = null;
+      if (!this.pinching()) this.pinchDist = 0;
+    };
+    this.input.on('pointerup', release);
+    this.input.on('pointerupoutside', release);
+    this.input.on('gameout', () => release());
+  }
+
+  /** Craters are carved into the terrain data as snapshots arrive; here the picture catches up. */
+  private repaintGround(): void {
+    const span: Span | null = matchStore.takeDirty();
+    if (!span) return;
+    this.painter.paint(this.terrainTex.getContext(), this.painter.region(span));
+    this.terrainTex.refresh();
+  }
+
+  private selfFacing(): 1 | -1 {
+    const s = matchStore.getState();
+    return s?.tanks.find((t) => t.id === matchStore.getSelf())?.facing ?? 1;
+  }
+
+  private pinching(): boolean {
+    return this.input.pointer1.isDown && this.input.pointer2.isDown;
+  }
+
+  /** Two fingers zoom the camera. Returns true while a pinch is in progress. */
+  private updatePinch(): boolean {
+    if (!this.pinching()) return false;
+    const { pointer1: a, pointer2: b } = this.input;
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    this.dragId = null; // a second finger cancels any aim drag
+    if (this.pinchDist > 0 && d > 0) this.onCameraCommand({ type: 'zoom', factor: d / this.pinchDist });
+    this.pinchDist = d;
+    return true;
   }
 
   private pushMove(force = false): void {
@@ -222,12 +290,13 @@ export class BattleScene extends Phaser.Scene {
 
       if (state.turn !== this.lastTurn) {
         this.lastTurn = state.turn;
-        this.following = true; // each new turn pulls the camera back to the action
+        // The camera is locked on whoever's turn it is. A new turn moves it to the new tank.
         this.lastSent = 0; // the server clears held movement on a new turn
         this.focus = null;
         this.pushMove(true);
       }
       this.applyHeldKeys(dt);
+      this.repaintGround();
       const draft = aimControl.getDraft();
 
       for (const t of state.tanks) {
@@ -252,14 +321,13 @@ export class BattleScene extends Phaser.Scene {
       this.playBlasts(state, time);
       this.drawPreview(state, selfId, draft);
 
-      if (this.following) {
-        const target = this.cameraTarget(state, time);
-        if (target) {
-          const k = Math.min(1, dt * target.speed);
-          cam.scrollX += (target.x - cam.width / 2 - cam.scrollX) * k;
-          cam.scrollY += (target.y - cam.height * 0.58 - cam.scrollY) * k;
-        }
+      const target = this.cameraTarget(state, time);
+      if (target) {
+        const k = Math.min(1, dt * target.speed);
+        cam.scrollX += (target.x - cam.width / 2 - cam.scrollX) * k;
+        cam.scrollY += (target.y - cam.height * 0.58 - cam.scrollY) * k;
       }
+      this.setCursor(draft ? 'crosshair' : 'default');
     }
     cam.setZoom(cam.zoom + (this.zoomTarget - cam.zoom) * Math.min(1, dt * 8));
   }
@@ -322,7 +390,7 @@ export class BattleScene extends Phaser.Scene {
       if (b.id <= this.lastBlast) continue;
       this.lastBlast = Math.max(this.lastBlast, b.id);
       const killed = b.hits.some((h) => h.killed);
-      this.effects.explosion(b.x, b.y, b.radius, killed);
+      this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0);
       this.effects.shake(Math.hypot(b.x - cam.midPoint.x, b.y - cam.midPoint.y), b.radius);
       this.focus = { x: b.x, y: b.y, until: time + 1700 };
       for (const h of b.hits) {
@@ -334,17 +402,50 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  /** A dotted arc for the first moments of the shot the local player is lining up. */
+  private setCursor(c: string): void {
+    if (c === this.cursor) return;
+    this.cursor = c;
+    this.input.setDefaultCursor(c);
+  }
+
+  /** While lining up a shot: a power arrow along the barrel, a number readout, and a dotted arc. */
   private drawPreview(state: MatchSnapshot, selfId: string | null, draft: { angle: number; power: number } | null): void {
     const g = this.aimGfx;
     g.clear();
     const v = selfId ? this.views.get(selfId) : undefined;
-    if (!draft || !v) return;
-    const pts = previewPath(this.match.terrain, v.muzzle(), draft.angle, draft.power, state.wind, 0.8, 0.05);
+    if (!draft || !v) {
+      this.aimText.setVisible(false);
+      return;
+    }
+    const muzzle = v.muzzle();
+    const pts = previewPath(this.match.terrain, muzzle, draft.angle, draft.power, state.wind, 0.8, 0.05);
     pts.forEach((p, i) => {
       const fade = 1 - i / Math.max(1, pts.length);
       g.fillStyle(0xf59a4d, 0.25 + 0.65 * fade).fillCircle(p.x, p.y, 2 + 1.6 * fade);
     });
+
+    // The arrow grows with power, so dragging forward visibly "charges" the shot.
+    const rad = (draft.angle * Math.PI) / 180;
+    const dx = Math.cos(rad);
+    const dy = -Math.sin(rad);
+    const dragging = this.dragId !== null;
+    const start = { x: muzzle.x + dx * 8, y: muzzle.y + dy * 8 };
+    const len = 40 + draft.power * 1.6;
+    const tip = { x: muzzle.x + dx * len, y: muzzle.y + dy * len };
+    const back = Math.atan2(-dy, -dx);
+    const head = (turn: number) => ({ x: tip.x + Math.cos(back + turn) * 15, y: tip.y + Math.sin(back + turn) * 15 });
+    const l = head(0.5);
+    const r = head(-0.5);
+    g.lineStyle(dragging ? 6 : 4, 0xffc46b, dragging ? 1 : 0.7).lineBetween(start.x, start.y, tip.x, tip.y);
+    g.fillStyle(0xffc46b, dragging ? 1 : 0.7).fillTriangle(tip.x, tip.y, l.x, l.y, r.x, r.y);
+
+    const elevation = Math.round(draft.angle <= 90 ? draft.angle : 180 - draft.angle);
+    const cam = this.cameras.main;
+    this.aimText
+      .setText(`${elevation}°  ·  ${Math.round(draft.power)}`)
+      .setPosition(tip.x, tip.y - 16 / cam.zoom)
+      .setScale(1 / cam.zoom)
+      .setVisible(true);
   }
 
   /** What the camera should look at, and how eagerly. */

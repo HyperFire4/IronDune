@@ -1,0 +1,13 @@
+{
+  "name": "Irondune",
+  "short_name": "Irondune",
+  "description": "Browser tank artillery. Free-for-all or team battles.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#171c1f",
+  "theme_color": "#171c1f",
+  "icons": [{ "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

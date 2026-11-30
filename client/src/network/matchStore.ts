@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { ClientMessage, MatchInit, MatchSnapshot } from '@irondune/shared';
+import { syncCraters, type ClientMessage, type MatchInit, type MatchSnapshot, type Span } from '@irondune/shared';
 import { aimControl } from './aimControl';
 
 export type CameraCommand = { type: 'zoom'; factor: number } | { type: 'follow' };
@@ -16,6 +16,9 @@ class MatchStore {
   private stateData: MatchSnapshot | null = null;
   private receivedAt = 0;
   private selfId: string | null = null;
+  /** Ground columns that changed since the renderer last looked. */
+  private dirty: Span | null = null;
+  private resyncPending = false;
   private readonly listeners = new Set<Listener>();
   private sender: ((msg: ClientMessage) => void) | null = null;
   private cameraHandler: ((cmd: CameraCommand) => void) | null = null;
@@ -30,8 +33,25 @@ class MatchStore {
     this.selfId = id;
   }
 
+  /** The columns of ground that changed since the last call, for the renderer to repaint. */
+  takeDirty(): Span | null {
+    const d = this.dirty;
+    this.dirty = null;
+    return d;
+  }
+
   setInit(init: MatchInit): void {
-    this.initData = init;
+    const cur = this.initData;
+    if (cur && cur.mapId === init.mapId && cur.terrain.length === init.terrain.length) {
+      // Same battlefield, fresh data (a resync): update in place, so the scene and tanks keep their reference.
+      for (let i = 0; i < init.terrain.length; i += 1) cur.terrain[i] = init.terrain[i]!;
+      cur.terrainVersion = init.terrainVersion;
+      this.addDirty({ from: 0, to: cur.terrain.length - 1 });
+    } else {
+      this.initData = init;
+      this.dirty = null;
+    }
+    this.resyncPending = false;
     this.stateData = null;
     aimControl.reset();
     this.emit();
@@ -40,6 +60,13 @@ class MatchStore {
   setState(state: MatchSnapshot): void {
     // Ignore anything older than what we already show (packets can arrive out of order).
     if (this.stateData && state.seq < this.stateData.seq) return;
+    // Craters go into the terrain the moment the message arrives, not when the next frame draws,
+    // so a tab that was in the background cannot miss one.
+    if (this.initData) {
+      const { dirty, gap } = syncCraters(this.initData, state.blasts, state.terrainVersion);
+      if (dirty) this.addDirty(dirty);
+      if (gap) this.requestResync();
+    }
     this.stateData = state;
     this.receivedAt = performance.now();
     aimControl.onState(state, this.selfId);
@@ -50,6 +77,7 @@ class MatchStore {
     if (!this.initData && !this.stateData) return;
     this.initData = null;
     this.stateData = null;
+    this.dirty = null;
     aimControl.reset();
     this.emit();
   }
@@ -73,6 +101,20 @@ class MatchStore {
   }
   camera(cmd: CameraCommand): void {
     this.cameraHandler?.(cmd);
+  }
+
+  private addDirty(span: Span): void {
+    this.dirty = this.dirty
+      ? { from: Math.min(this.dirty.from, span.from), to: Math.max(this.dirty.to, span.to) }
+      : span;
+  }
+
+  /** Our terrain is behind the server's. Ask for all of it again, once, until it arrives. */
+  private requestResync(): void {
+    if (this.resyncPending) return;
+    this.resyncPending = true;
+    this.sender?.({ type: 'resync' });
+    setTimeout(() => (this.resyncPending = false), 3000); // if the answer never comes, allow another ask
   }
 
   private emit(): void {

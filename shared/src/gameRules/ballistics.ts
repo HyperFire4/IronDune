@@ -1,4 +1,4 @@
-import { AIM, MATCH, SHELL, TANK, WORLD } from '../constants';
+import { AIM, AMMO, MATCH, SHELL, TANK, WORLD, type AmmoSpec } from '../constants';
 import type { TankState } from '../types';
 import { surfaceAngle, surfaceY } from './terrain';
 
@@ -133,11 +133,11 @@ export function simulateShell(
 }
 
 /** Damage for a tank whose centre is `distance` from the blast. */
-export function damageAt(distance: number): number {
-  if (distance >= SHELL.blastRadius) return 0;
-  if (distance <= SHELL.coreRadius) return SHELL.maxDamage;
-  const k = 1 - (distance - SHELL.coreRadius) / (SHELL.blastRadius - SHELL.coreRadius);
-  return Math.max(1, Math.round(SHELL.maxDamage * k));
+export function damageAt(distance: number, ammo: AmmoSpec = AMMO.standard): number {
+  if (distance >= ammo.blastRadius) return 0;
+  if (distance <= ammo.coreRadius) return ammo.damage;
+  const k = 1 - (distance - ammo.coreRadius) / (ammo.blastRadius - ammo.coreRadius);
+  return Math.max(1, Math.round(ammo.damage * k));
 }
 
 /** Points along the first stretch of a shot, for the aiming preview. */

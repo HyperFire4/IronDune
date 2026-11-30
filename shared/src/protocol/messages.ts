@@ -19,7 +19,9 @@ export type ClientMessage =
   | { type: 'aim'; angle: number; power: number }
   /** Fire the standard shell with the current aim. One shot per turn. */
   | { type: 'fire' }
-  | { type: 'endTurn' };
+  | { type: 'endTurn' }
+  /** The client noticed its terrain is out of date (it missed a crater). The server answers with the full state. */
+  | { type: 'resync' };
 
 export type ErrorCode =
   | 'bad_request'
