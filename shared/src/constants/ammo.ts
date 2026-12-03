@@ -26,7 +26,7 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     damage: 35,
     coreRadius: 28,
     blastRadius: 76,
-    crater: { radius: 64, depth: 32 },
+    crater: { radius: 92, depth: 52 },
   },
   nuke: {
     id: 'nuke',
@@ -34,7 +34,7 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     damage: 100,
     coreRadius: 90,
     blastRadius: 230,
-    crater: { radius: 210, depth: 105 },
+    crater: { radius: 290, depth: 150 },
   },
 };
 

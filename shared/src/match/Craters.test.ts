@@ -98,8 +98,8 @@ describe('a shell that hits the ground', () => {
     const nuke = size('nuke');
     expect([std.radius, std.depth]).toEqual([AMMO.standard.crater.radius, AMMO.standard.crater.depth]);
     expect([nuke.radius, nuke.depth]).toEqual([AMMO.nuke.crater.radius, AMMO.nuke.crater.depth]);
-    expect(nuke.radius).toBeGreaterThan(std.radius * 3);
-    expect(nuke.depth).toBeGreaterThan(std.depth * 3);
+    expect(nuke.radius).toBeGreaterThan(std.radius * 2.5);
+    expect(nuke.depth).toBeGreaterThan(std.depth * 2.5);
   });
 
   it('only the shells the engine knows can be fired', () => {

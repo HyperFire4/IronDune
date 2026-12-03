@@ -42,8 +42,9 @@ class MatchStore {
 
   setInit(init: MatchInit): void {
     const cur = this.initData;
-    if (cur && cur.mapId === init.mapId && cur.terrain.length === init.terrain.length) {
-      // Same battlefield, fresh data (a resync): update in place, so the scene and tanks keep their reference.
+    if (cur && cur.matchId === init.matchId && cur.terrain.length === init.terrain.length) {
+      // Same match, fresh data (a resync): update in place, so the scene and tanks keep their reference.
+      // A different match id means a rematch: that replaces everything and the battlefield is rebuilt.
       for (let i = 0; i < init.terrain.length; i += 1) cur.terrain[i] = init.terrain[i]!;
       cur.terrainVersion = init.terrainVersion;
       this.addDirty({ from: 0, to: cur.terrain.length - 1 });

@@ -129,6 +129,28 @@ export class Effects {
     this.smoke.explode(Math.round(7 * k * Math.sqrt(size)), x, y);
   }
 
+  /** A burst of paper from the winner. Created, fired and cleaned up in one go. */
+  confetti(x: number, y: number): void {
+    const s = this.scene;
+    for (const tint of [0xf5c542, 0xe8792b, 0xefe3c6, 0x8a9a4b]) {
+      const e = s.add
+        .particles(x, y, 'fx-chunk', {
+          lifespan: { min: 1700, max: 2800 },
+          speed: { min: 160, max: 440 },
+          angle: { min: 235, max: 305 },
+          gravityY: 520,
+          rotate: { min: 0, max: 360 },
+          scale: { start: 1, end: 0.7 },
+          alpha: { start: 1, end: 0 },
+          tint,
+          emitting: false,
+        })
+        .setDepth(FX_DEPTH + 3);
+      e.explode(22);
+      s.time.delayedCall(3200, () => e.destroy());
+    }
+  }
+
   muzzleFlash(x: number, y: number): void {
     const s = this.scene;
     const f = s.add.image(x, y, 'fx-soft').setDepth(FX_DEPTH + 2).setBlendMode(Phaser.BlendModes.ADD)

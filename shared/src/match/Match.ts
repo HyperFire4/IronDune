@@ -7,7 +7,7 @@ import { carveCrater } from '../gameRules/craters';
 import { TurnQueue } from '../gameRules/turns';
 import { generateTerrain, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
 import type {
-  BlastEvent, BlastHit, Crater, MatchInit, MatchPhase, MatchResult, MatchSnapshot, RoomSettings, ShellState,
+  BlastEvent, BlastHit, Crater, MatchInit, MatchPhase, MatchResult, MatchSnapshot, PlayerStats, RoomSettings, ShellState,
   TankState, TeamId,
 } from '../types';
 
@@ -32,6 +32,9 @@ interface KeptBlast extends BlastEvent {
 
 type Stage = 'aiming' | 'flight' | 'settle' | 'over';
 
+/** Every match gets its own number, whatever the random source is doing. */
+let nextMatchId = Date.now() % 1_000_000_000;
+
 /**
  * The authoritative battle. Pure logic: no sockets, no timers, no rendering.
  * The host (Node server or the browser's offline mode) calls tick() with real elapsed time.
@@ -54,6 +57,8 @@ export class Match {
   private stepAcc = 0;
   private settleLeft = 0;
   private result: MatchResult | null = null;
+  private readonly stats = new Map<string, PlayerStats>();
+  private elapsed = 0;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -62,6 +67,7 @@ export class Match {
   ) {
     this.terrain = generateTerrain(settings.mapId);
     this.init = {
+      matchId: (nextMatchId += 1),
       mapId: settings.mapId,
       width: WORLD.width,
       height: WORLD.height,
@@ -72,6 +78,7 @@ export class Match {
     };
     const xs = spawnPositions(this.terrain, players.map((p) => p.team), settings.mode);
     players.forEach((p, i) => {
+      this.stats.set(p.id, { id: p.id, shots: 0, hits: 0, damage: 0, taken: 0, kills: 0, selfDamage: 0 });
       const x = xs[i]!;
       const facing: 1 | -1 = x < WORLD.width / 2 ? 1 : -1;
       this.tanks.set(p.id, {
@@ -130,6 +137,7 @@ export class Match {
     if (!t) return false;
     t.move = 0;
     t.moving = false;
+    this.stats.get(t.id)!.shots += 1;
     const from = muzzlePoint(this.terrain, t.x, t.facing, t.aim);
     const p = launch(from, t.aim, t.power);
     this.shells.push({ id: this.nextShellId++, owner: t.id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, ammo, age: 0 });
@@ -161,6 +169,7 @@ export class Match {
 
   /** Advances the simulation. Returns true when something visible changed. */
   tick(dt: number): boolean {
+    if (this.stage !== 'over') this.elapsed += dt;
     let changed = this.ageBlasts(dt);
     if (this.stage === 'aiming') return this.tickAiming(dt) || changed;
     if (this.stage === 'flight') {
@@ -300,20 +309,32 @@ export class Match {
     const ammo = AMMO[ammoId];
     const ownerTank = this.tanks.get(owner);
     const hits: BlastHit[] = [];
+    const mine = this.stats.get(owner);
+    let hurtAnEnemy = false;
     // Damage is worked out against the ground as it was a moment ago, before this blast digs it up.
     for (const t of this.tanks.values()) {
       if (!t.alive) continue;
       const c = tankHitCenter(this.terrain, t);
       let damage = damageAt(Math.hypot(x - c.x, y - c.y), ammo);
-      const spared =
-        !MATCH.friendlyFire && t.id !== owner && t.team !== null && t.team === ownerTank?.team;
-      if (spared) damage = 0;
+      const teammate = t.id !== owner && t.team !== null && t.team === ownerTank?.team;
+      if (teammate && !MATCH.friendlyFire) damage = 0;
       if (damage <= 0) continue;
-      t.hp = Math.max(0, t.hp - damage);
+      damage = Math.min(damage, t.hp); // never more than the hit points that were left
+      t.hp -= damage;
       const killed = t.hp <= 0;
       if (killed) t.alive = false;
       hits.push({ id: t.id, damage, killed });
+
+      this.stats.get(t.id)!.taken += damage;
+      if (t.id === owner) {
+        if (mine) mine.selfDamage += damage;
+      } else if (!teammate && mine) {
+        mine.damage += damage;
+        hurtAnEnemy = true;
+        if (killed) mine.kills += 1;
+      }
     }
+    if (hurtAnEnemy && mine) mine.hits += 1;
     const crater = this.dig(x, y, ammo);
     this.blasts.push({
       id: this.nextBlastId++,
@@ -351,7 +372,7 @@ export class Match {
   /** Ends the match if one side (or nobody) is left. Returns true when it did. */
   private checkOver(): boolean {
     const alive = [...this.tanks.values()].filter((t) => t.alive);
-    let result: MatchResult | null = null;
+    let result: Pick<MatchResult, 'winnerId' | 'winnerTeam'> | null = null;
     if (this.settings.mode === 'team') {
       const teams = new Set(alive.map((t) => t.team));
       if (teams.size <= 1) result = { winnerId: null, winnerTeam: (alive[0]?.team ?? null) as TeamId | null };
@@ -359,7 +380,12 @@ export class Match {
       result = { winnerId: alive[0]?.id ?? null, winnerTeam: null };
     }
     if (!result) return false;
-    this.result = result;
+    this.result = {
+      ...result,
+      stats: [...this.stats.values()].map((s) => ({ ...s })),
+      turns: this.turn,
+      seconds: Math.round(this.elapsed),
+    };
     this.stage = 'over';
     this.currentId = null;
     this.timeLeft = null;

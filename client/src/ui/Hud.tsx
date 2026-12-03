@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { AIM, PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
 import { aimControl, useAimDraft, type AimDraft } from '../network/aimControl';
 import { matchStore, useMatchState } from '../network/matchStore';
 import { isTouchDevice, useFullscreen } from '../platform/fullscreen';
 import { useSession } from '../state/session';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
+import { KillFeed } from './KillFeed';
+import { Results } from './Results';
 
 function Meter({ label, value, max, tone }: { label: string; value: number; max: number; tone: 'hp' | 'fuel' }) {
   const pct = Math.max(0, Math.min(1, value / max));
@@ -51,30 +53,18 @@ function AimTip({ show }: { show: boolean }) {
   return <p className="aim-tip" role="status">Drag your thumb on the battlefield to aim.<br />Up / down = angle · side to side = power</p>;
 }
 
-function ResultPanel() {
-  const state = useMatchState();
-  const { room, playerId, leaveRoom, send } = useSession();
-  if (!state?.result || !room) return null;
-  const { winnerId, winnerTeam } = state.result;
-  const me = state.tanks.find((t) => t.id === playerId);
-  const won = !!me && (winnerId === me.id || (winnerTeam !== null && winnerTeam === me.team));
-  const winnerName = winnerId ? state.tanks.find((t) => t.id === winnerId)?.name : undefined;
-  const title = winnerId === null && winnerTeam === null ? 'Draw' : me ? (won ? 'Victory' : 'Defeat') : 'Match over';
-  const sub = winnerTeam
-    ? `${TEAM_LABEL[winnerTeam]} team wins`
-    : winnerName
-      ? `${winnerName} wins`
-      : 'Nobody is left standing';
+/** Angle and power for the shot being lined up, next to the Fire button where a thumb can see it. */
+function AimReadout() {
+  const draft = useAimDraft();
+  if (!draft) return null;
+  const elevation = Math.round(draft.angle <= 90 ? draft.angle : 180 - draft.angle);
+  const power = Math.round(draft.power);
+  const pct = Math.round(((draft.power - AIM.minPower) / (AIM.maxPower - AIM.minPower)) * 100);
   return (
-    <div className="scrim" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="plate dialog result" data-won={won}>
-        <h2 className="plate__title">{title}</h2>
-        <p className="plate__sub">{sub}. The full results screen arrives in Phase 5.</p>
-        <div className="dialog__actions">
-          {room.hostId === playerId && <Button variant="primary" onClick={() => send({ type: 'returnToLobby' })}>Back to lobby</Button>}
-          <Button variant="ghost" onClick={leaveRoom}>Leave match</Button>
-        </div>
-      </div>
+    <div className="readout" aria-label={`Angle ${elevation} degrees, power ${power}`}>
+      <span className="readout__row"><span>Angle</span><b>{elevation}°</b></span>
+      <span className="readout__row"><span>Power</span><b>{power}</b></span>
+      <span className="readout__bar"><i style={{ width: `${pct}%` }} /></span>
     </div>
   );
 }
@@ -135,6 +125,8 @@ export function Hud() {
         {state.timeLeft !== null && <p className="hud__timer" aria-label={`${Math.ceil(state.timeLeft)} seconds left`}>{Math.ceil(state.timeLeft)}</p>}
       </section>
 
+      <KillFeed />
+
       <div className="hud__tr">
         <div className="plate hud__wind"><WindGauge wind={state.wind} /></div>
         {touch && fullscreen.supported && (
@@ -157,6 +149,7 @@ export function Hud() {
           <button type="button" aria-label="Zoom in" onClick={() => matchStore.camera({ type: 'zoom', factor: 1.25 })}>+</button>
         </div>
         {mine?.alive && <Button disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
+        {canAct && <AimReadout />}
         {canAct && <Button variant="primary" className="fire" onClick={(e) => { e.currentTarget.blur(); aimControl.fire(); }}>Fire</Button>}
       </div>
 
@@ -179,7 +172,7 @@ export function Hud() {
         </div>
       )}
 
-      <ResultPanel />
+      <Results />
 
       {menu && (
         <Dialog title="Match menu" onClose={() => setMenu(false)}>

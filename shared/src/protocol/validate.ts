@@ -32,6 +32,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'leave':
     case 'startMatch':
     case 'returnToLobby':
+    case 'rematch':
     case 'fire':
     case 'resync':
     case 'endTurn':

@@ -65,6 +65,7 @@ export class RoomManager {
       case 'kick': return this.onKick(connId, msg);
       case 'startMatch': return this.onStartMatch(connId);
       case 'returnToLobby': return this.onReturnToLobby(connId);
+      case 'rematch': return this.onRematch(connId);
       case 'input': return this.onInput(connId, msg);
       case 'aim': return this.onAim(connId, msg);
       case 'fire': return this.onFire(connId);
@@ -230,6 +231,23 @@ export class RoomManager {
     if (room.status !== 'lobby') return this.err(connId, 'bad_state', 'A match is already running.');
     const check = checkStart(this.snapshot(room));
     if (!check.ok) return this.err(connId, 'cannot_start', check.reason);
+    this.beginMatch(room);
+  }
+
+  /** Host, match over: play again with whoever is still here. Nobody has to ready up again. */
+  private onRematch(connId: string): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.status !== 'in-match' || room.match?.phase !== 'over') {
+      return this.err(connId, 'bad_state', 'The match is not over yet.');
+    }
+    const check = checkStart({ ...this.snapshot(room), players: this.snapshot(room).players.map((p) => ({ ...p, ready: true })) });
+    if (!check.ok) return this.err(connId, 'cannot_start', check.reason);
+    this.beginMatch(room);
+  }
+
+  private beginMatch(room: Room): void {
     room.status = 'in-match';
     room.match = new Match(
       combatants(room.players).map((p) => ({ id: p.id, name: p.name, team: p.team, isBot: p.isBot })),

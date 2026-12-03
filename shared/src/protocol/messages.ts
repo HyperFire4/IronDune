@@ -13,6 +13,8 @@ export type ClientMessage =
   | { type: 'kick'; playerId: string }
   | { type: 'startMatch' }
   | { type: 'returnToLobby' }
+  /** Host only, once a match is over: start another with the same players and settings. */
+  | { type: 'rematch' }
   /** Held movement direction. Only the current player's input has any effect. */
   | { type: 'input'; move: -1 | 0 | 1 }
   /** Barrel angle in degrees (0 right, 90 up, 180 left) and power 10 to 100. Clamped by the server. */

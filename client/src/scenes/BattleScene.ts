@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { WORLD, applyAimDrag, previewPath, type MatchInit, type MatchSnapshot, type Span } from '@irondune/shared';
+import { WORLD, applyAimDrag, type MatchInit, type MatchSnapshot, type Span } from '@irondune/shared';
+import { AimOverlay } from '../entities/AimOverlay';
 import { Effects, ensureFxTextures } from '../entities/effects';
 import { ShellView } from '../entities/ShellView';
 import { TankView } from '../entities/TankView';
@@ -37,14 +38,17 @@ export class BattleScene extends Phaser.Scene {
   private dragId: number | null = null;
   private pinchDist = 0;
   private cursor = 'default';
-  private aimText!: Phaser.GameObjects.Text;
   private painter!: TerrainPainter;
   private terrainTex!: Phaser.Textures.CanvasTexture;
   private held = { ccw: false, cw: false, up: false, down: false, fine: false };
   private acc = { angle: 0, power: 0 };
   private effects!: Effects;
   private shells = new Map<number, ShellView>();
-  private aimGfx!: Phaser.GameObjects.Graphics;
+  private aim!: AimOverlay;
+  /** Set once the match has ended and the winner has had their moment. */
+  private overHandled = false;
+  private winners: string[] = [];
+  private readonly calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   private primed = false;
   private lastBlast = 0;
   private focus: { x: number; y: number; until: number } | null = null;
@@ -76,13 +80,7 @@ export class BattleScene extends Phaser.Scene {
       .setDepth(22);
 
     this.effects = new Effects(this, this.art, this.match.terrain);
-    this.aimGfx = this.add.graphics().setDepth(23);
-    this.aimText = this.add
-      .text(0, 0, '', { fontFamily: FONT, fontSize: '22px', color: '#ffd9a0', stroke: '#12150f', strokeThickness: 5 })
-      .setOrigin(0.5, 1)
-      .setDepth(41)
-      .setResolution(2)
-      .setVisible(false);
+    this.aim = new AimOverlay(this);
 
     this.setupCamera();
     this.setupInput();
@@ -319,17 +317,27 @@ export class BattleScene extends Phaser.Scene {
 
       this.syncShells(state, dt);
       this.playBlasts(state, time);
-      this.drawPreview(state, selfId, draft);
+      this.aim.update({
+        dt,
+        time,
+        view: selfId ? this.views.get(selfId) : undefined,
+        draft,
+        dragging: this.dragId !== null,
+        wind: state.wind,
+        terrain: this.match.terrain,
+        camera: cam,
+      });
+      this.playVictory(state, time);
 
       const target = this.cameraTarget(state, time);
       if (target) {
-        const k = Math.min(1, dt * target.speed);
+        const k = 1 - Math.exp(-dt * target.speed);
         cam.scrollX += (target.x - cam.width / 2 - cam.scrollX) * k;
         cam.scrollY += (target.y - cam.height * 0.58 - cam.scrollY) * k;
       }
       this.setCursor(draft ? 'crosshair' : 'default');
     }
-    cam.setZoom(cam.zoom + (this.zoomTarget - cam.zoom) * Math.min(1, dt * 8));
+    cam.setZoom(cam.zoom + (this.zoomTarget - cam.zoom) * (1 - Math.exp(-dt * 9)));
   }
 
   // ---------------------------------------------------------------- combat
@@ -386,19 +394,49 @@ export class BattleScene extends Phaser.Scene {
 
   private playBlasts(state: MatchSnapshot, time: number): void {
     const cam = this.cameras.main;
+    const selfId = matchStore.getSelf();
     for (const b of state.blasts) {
       if (b.id <= this.lastBlast) continue;
       this.lastBlast = Math.max(this.lastBlast, b.id);
       const killed = b.hits.some((h) => h.killed);
       this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0);
       this.effects.shake(Math.hypot(b.x - cam.midPoint.x, b.y - cam.midPoint.y), b.radius);
-      this.focus = { x: b.x, y: b.y, until: time + 1700 };
+      this.focus = { x: b.x, y: b.y, until: time + (killed ? 2300 : 1700) };
       for (const h of b.hits) {
         const v = this.views.get(h.id);
         if (!v) continue;
-        this.effects.popup(v.x, v.body.y - 96, `-${h.damage}`, h.killed ? '#ff6a4d' : '#ffb06b');
-        if (h.killed) this.effects.popup(v.x, v.body.y - 128, 'DESTROYED', '#efe3c6', 18);
+        v.hit(h.damage);
+        // Bigger hits get bigger numbers, so you can read how hard something landed at a glance.
+        const size = Math.round(Math.min(44, 22 + h.damage * 0.3));
+        this.effects.popup(v.x, v.body.y - 96, `-${h.damage}`, h.killed ? '#ff6a4d' : '#ffb06b', size);
+        if (h.killed) this.effects.popup(v.x, v.body.y - 132, 'DESTROYED', '#efe3c6', 18);
+        // When it is you, you feel it: a red flash and a harder shake.
+        if (h.id === selfId && !this.calm) {
+          cam.flash(260, 200, 40, 24, true);
+          cam.shake(300, 0.006 + Math.min(0.01, h.damage * 0.0001));
+        }
       }
+    }
+  }
+
+  /**
+   * The match has ended. Give the winner their moment: the camera goes to them, they get a crown
+   * and a burst of confetti. A draw just lingers on the last explosion.
+   */
+  private playVictory(state: MatchSnapshot, time: number): void {
+    if (!state.result || this.overHandled) return;
+    this.overHandled = true;
+    const winner = state.result.winnerId
+      ? [state.result.winnerId]
+      : state.tanks.filter((t) => t.team !== null && t.team === state.result!.winnerTeam && t.alive).map((t) => t.id);
+    this.winners = winner;
+    const views = winner.flatMap((id) => (this.views.get(id) ? [this.views.get(id)!] : []));
+    for (const v of views) v.setWinner(true);
+    if (views[0]) {
+      this.focus = null;
+      this.time.delayedCall(1500, () => views.forEach((v) => this.effects.confetti(v.x, v.body.y - 40)));
+    } else if (this.focus) {
+      this.focus.until = time + 60_000;
     }
   }
 
@@ -408,51 +446,16 @@ export class BattleScene extends Phaser.Scene {
     this.input.setDefaultCursor(c);
   }
 
-  /** While lining up a shot: a power arrow along the barrel, a number readout, and a dotted arc. */
-  private drawPreview(state: MatchSnapshot, selfId: string | null, draft: { angle: number; power: number } | null): void {
-    const g = this.aimGfx;
-    g.clear();
-    const v = selfId ? this.views.get(selfId) : undefined;
-    if (!draft || !v) {
-      this.aimText.setVisible(false);
-      return;
-    }
-    const muzzle = v.muzzle();
-    const pts = previewPath(this.match.terrain, muzzle, draft.angle, draft.power, state.wind, 0.8, 0.05);
-    pts.forEach((p, i) => {
-      const fade = 1 - i / Math.max(1, pts.length);
-      g.fillStyle(0xf59a4d, 0.25 + 0.65 * fade).fillCircle(p.x, p.y, 2 + 1.6 * fade);
-    });
-
-    // The arrow grows with power, so dragging forward visibly "charges" the shot.
-    const rad = (draft.angle * Math.PI) / 180;
-    const dx = Math.cos(rad);
-    const dy = -Math.sin(rad);
-    const dragging = this.dragId !== null;
-    const start = { x: muzzle.x + dx * 8, y: muzzle.y + dy * 8 };
-    const len = 40 + draft.power * 1.6;
-    const tip = { x: muzzle.x + dx * len, y: muzzle.y + dy * len };
-    const back = Math.atan2(-dy, -dx);
-    const head = (turn: number) => ({ x: tip.x + Math.cos(back + turn) * 15, y: tip.y + Math.sin(back + turn) * 15 });
-    const l = head(0.5);
-    const r = head(-0.5);
-    g.lineStyle(dragging ? 6 : 4, 0xffc46b, dragging ? 1 : 0.7).lineBetween(start.x, start.y, tip.x, tip.y);
-    g.fillStyle(0xffc46b, dragging ? 1 : 0.7).fillTriangle(tip.x, tip.y, l.x, l.y, r.x, r.y);
-
-    const elevation = Math.round(draft.angle <= 90 ? draft.angle : 180 - draft.angle);
-    const cam = this.cameras.main;
-    this.aimText
-      .setText(`${elevation}°  ·  ${Math.round(draft.power)}`)
-      .setPosition(tip.x, tip.y - 16 / cam.zoom)
-      .setScale(1 / cam.zoom)
-      .setVisible(true);
-  }
-
   /** What the camera should look at, and how eagerly. */
   private cameraTarget(state: MatchSnapshot, time: number): { x: number; y: number; speed: number } | null {
     const first = state.shells[0] ? this.shells.get(state.shells[0].id) : undefined;
     if (first) return { x: first.x, y: first.y, speed: 6 };
     if (this.focus && time < this.focus.until) return { x: this.focus.x, y: this.focus.y, speed: 4 };
+    if (state.result) {
+      // After the last explosion, settle on the winner.
+      const w = this.winners.length ? this.views.get(this.winners[0]!) : undefined;
+      if (w) return { x: w.x, y: w.body.y, speed: 2.4 };
+    }
     const cur = state.currentId ? this.views.get(state.currentId) : undefined;
     return cur ? { x: cur.x, y: cur.body.y, speed: 3.2 } : null;
   }

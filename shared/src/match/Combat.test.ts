@@ -206,7 +206,7 @@ describe('elimination and victory', () => {
     const m = new Match([P('b1', 'blue'), P('r1', 'red')], cfg({ mode: 'team' }));
     m.removePlayer('r1');
     expect(m.phase).toBe('over');
-    expect(m.peek().result).toEqual({ winnerId: null, winnerTeam: 'blue' });
+    expect(m.peek().result).toMatchObject({ winnerId: null, winnerTeam: 'blue' });
   });
 
   it('the last player standing wins when everyone else leaves', () => {
@@ -214,7 +214,7 @@ describe('elimination and victory', () => {
     m.removePlayer('a');
     expect(m.phase).toBe('aiming');
     m.removePlayer('c');
-    expect(m.peek().result).toEqual({ winnerId: 'b', winnerTeam: null });
+    expect(m.peek().result).toMatchObject({ winnerId: 'b', winnerTeam: null });
   });
 
   it('the turn timer pauses while a shell is in the air', () => {

@@ -10,9 +10,11 @@ export function MatchScreen() {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const ready0 = Boolean(init);
+  const matchId = init?.matchId;
 
   useEffect(() => {
     if (!ready0 || !host.current) return;
+    setReady(false); // a rematch rebuilds the battlefield from scratch
     let cancelled = false;
     let destroy: (() => void) | undefined;
     import('../game/mountBattle')
@@ -29,7 +31,7 @@ export function MatchScreen() {
       cancelled = true;
       destroy?.();
     };
-  }, [ready0]);
+  }, [ready0, matchId]);
 
   return (
     <main className="battle" data-map={init?.mapId ?? 'desert'}>

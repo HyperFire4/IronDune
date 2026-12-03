@@ -33,19 +33,22 @@ export const tankTarget = (terrain: readonly number[], t: Pick<TankState, 'x'>):
   r: SHELL.tankHitRadius,
 });
 
-/** Where the barrel tip is. Uses the exact geometry the renderer draws, tilt included. */
-export function muzzlePoint(terrain: readonly number[], x: number, facing: 1 | -1, angle: number): Vec {
+/** Where the barrel pivots, tilt included. Uses the exact geometry the renderer draws. */
+export function barrelPivot(terrain: readonly number[], x: number, facing: 1 | -1): Vec {
   const tilt = surfaceAngle(terrain, x);
   const px = facing * TANK.pivotX * TANK.scale;
   const py = TANK.pivotY * TANK.scale;
   const c = Math.cos(tilt);
   const s = Math.sin(tilt);
-  const ground = walkY(terrain, x);
-  const pivotX = x + px * c - py * s;
-  const pivotY = ground + px * s + py * c;
+  return { x: x + px * c - py * s, y: walkY(terrain, x) + px * s + py * c };
+}
+
+/** Where the barrel tip is, and so where a shell starts. */
+export function muzzlePoint(terrain: readonly number[], x: number, facing: 1 | -1, angle: number): Vec {
+  const pivot = barrelPivot(terrain, x, facing);
   const len = TANK.barrelLength * TANK.scale;
   const a = rad(angle);
-  return { x: pivotX + Math.cos(a) * len, y: pivotY - Math.sin(a) * len };
+  return { x: pivot.x + Math.cos(a) * len, y: pivot.y - Math.sin(a) * len };
 }
 
 /**

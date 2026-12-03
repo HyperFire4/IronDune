@@ -1,0 +1,60 @@
+import { useEffect, useRef, useState } from 'react';
+import { PLAYER_COLORS } from '@irondune/shared';
+import { useMatchState } from '../network/matchStore';
+
+interface Entry {
+  key: number;
+  text: string;
+  color: string;
+  kill: boolean;
+}
+
+const SHOW_MS = 6500;
+const MAX = 4;
+
+/** A short log of the latest hits and kills, top left under the turn plate. */
+export function KillFeed() {
+  const state = useMatchState();
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const seen = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!state) return;
+    if (seen.current === null) {
+      // First snapshot (maybe joining mid-match): do not replay old blasts.
+      seen.current = state.blasts.reduce((m, b) => Math.max(m, b.id), 0);
+      return;
+    }
+    const names = new Map(state.tanks.map((t) => [t.id, t]));
+    const fresh: Entry[] = [];
+    for (const b of state.blasts) {
+      if (b.id <= seen.current) continue;
+      seen.current = Math.max(seen.current, b.id);
+      const shooter = names.get(b.owner);
+      const color = PLAYER_COLORS[(shooter?.colorIndex ?? 0) % PLAYER_COLORS.length]!;
+      for (const h of b.hits) {
+        const victim = names.get(h.id)?.name ?? 'someone';
+        const who = shooter?.name ?? 'Someone';
+        const self = h.id === b.owner;
+        const text = h.killed
+          ? self ? `${who} destroyed themselves` : `${who} destroyed ${victim}`
+          : self ? `${who} hit themselves for ${h.damage}` : `${who} hit ${victim} for ${h.damage}`;
+        fresh.push({ key: b.id * 100 + fresh.length, text, color, kill: h.killed });
+      }
+    }
+    if (fresh.length === 0) return;
+    setEntries((old) => [...old, ...fresh].slice(-MAX));
+    for (const e of fresh) setTimeout(() => setEntries((old) => old.filter((x) => x.key !== e.key)), SHOW_MS);
+  }, [state]);
+
+  if (entries.length === 0) return null;
+  return (
+    <ul className="feed" aria-live="polite" aria-label="Recent hits">
+      {entries.map((e) => (
+        <li key={e.key} className={e.kill ? 'feed__item feed__item--kill' : 'feed__item'} style={{ ['--tone' as string]: e.color }}>
+          {e.text}
+        </li>
+      ))}
+    </ul>
+  );
+}

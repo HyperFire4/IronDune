@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> Status: **Phase 4 of 8**. You can drive, aim, set power and fire. Shells fly with real physics (gravity and wind), explosions deal damage, tanks get destroyed, and the bot aims and shoots back. A match now ends when one side is left; the proper victory screen and polish are Phase 5.
+> Status: **Phase 5 of 8**. You can drive, aim, set power and fire. Shells fly with real physics (gravity and wind), explosions deal damage, tanks get destroyed, and the bot aims and shoots back. A match ends when one side is left, with a victory moment, a results screen with per-player stats, and a rematch button.
 
 ## Run it
 ```bash
@@ -72,7 +72,7 @@ The server is authoritative, and all authoritative logic lives in `shared/` with
 2. Lobby polish and ready system (largely done early)
 3. Battlefield, tank movement, camera (done, 2.5D look)
 4. Turns, aiming, projectiles, standard shell, **bot AI** (done)
-5. Results screen, damage feedback polish, victory flow (basic elimination and match-over already work)
+5. Results screen, damage feedback polish, victory flow, rematch (done)
 6. Special ammo, terrain destruction, effects
 7. Spectators in-match, reconnection, edge cases
 8. Polish, audio, deploy
@@ -109,8 +109,8 @@ A shell that hits the ground digs a crater. Its size comes from the ammo, in `AM
 
 | Ammo | Damage (centre) | Blast radius | Crater (radius / depth) |
 | --- | --- | --- | --- |
-| Standard shell | 35 | 76 | 64 / 32 |
-| Nuke (engine only for now) | 100 | 230 | 210 / 105 |
+| Standard shell | 35 | 76 | 92 / 52 |
+| Nuke (engine only for now) | 100 | 230 | 290 / 150 |
 
 Players can only fire the standard shell until Phase 6 adds the ammo picker. Adding ammo means adding a row to `AMMO`; its crater, damage and blast all follow.
 
@@ -119,3 +119,11 @@ Players can only fire the standard shell until Phase 6 adds the ammo picker. Add
 - **Tanks** drop into the new ground (a short fall animation on the client). Shells, the bot's planner and the aiming preview all read the live terrain, so craters change what shots are possible.
 - **Staying in sync**: the server digs the crater, then every snapshot carries it. Each crater is numbered, and clients apply them once, in order, with the same function (`carveCrater`), so the terrain matches on every screen. Craters are applied the moment a message arrives, not when a frame is drawn, so a backgrounded phone tab cannot miss one. If a client ever does fall behind it says so (`resync`) and the server resends the whole terrain. Joining mid-match also works, because the terrain you are sent already contains every crater.
 - **Drawing**: only the strip of ground around a crater is repainted (about a tenth of a second of work at most, far less for a normal shell). The charred look is worked out from how far the ground has dropped below its original shape, so it needs no extra data. The strata keep following the original ground, so a crater cuts across the layers.
+
+## Phase 5: results, feedback and polish
+- **Stats** (server-side, in `Match`): per player, shots, hits (shots that hurt an enemy), damage dealt to enemies, damage taken, kills and self damage. Damage is the hit points actually taken off, so nobody "takes" more than 100. They come back in `result.stats`, with turns played and match length.
+- **Results screen** (`client/src/ui/Results.tsx`): after the final blast the camera settles on the winner, who gets a crown and confetti, a big VICTORY / DEFEAT / DRAW banner holds the screen for about two seconds, then the results appear: a sorted table (winner first, then damage), team groupings in team games, an MVP tag for the most damage, and your own row marked.
+  "View battlefield" tucks the results away so you can look at the scene of the fight, with a small Results button to bring them back.
+- **Rematch**: the host's Rematch button starts a new match straight away with the same players and settings, nobody has to ready up again (`rematch` message). Guests see "Waiting for the host". "Back to lobby" is still there.
+- **Hit feedback**: a tank flashes white when hit, its health bar drains smoothly with a pale "ghost" of what was just lost, damage numbers grow with the size of the hit, a destroyed tank leaves a dark burning wreck that smokes, and when it is YOU who is hit the screen flashes red and shakes. A kill feed (top left) logs recent hits and kills. Screen flashes and shakes are skipped for people who prefer reduced motion.
+- **Aiming polish**: the barrel and aim readout glide to your drag instead of stepping with each pixel; the reticle (angle arc, segmented power arrow that warms from yellow to red, drifting preview arc, readout pill) fades in and out, is sized in screen pixels at any zoom, and has a dark under-stroke so it reads on sky and ground. A compact angle / power readout sits beside the Fire button, which fills and gently pulses on your turn. All buttons have press feedback.

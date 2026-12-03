@@ -66,10 +66,30 @@ export interface BlastEvent {
   crater: Crater | null;
 }
 
-/** Both null means a draw. */
+/** What one player did over the match. Damage figures are the hit points actually taken off. */
+export interface PlayerStats {
+  id: string;
+  shots: number;
+  /** Shots that hurt at least one enemy. */
+  hits: number;
+  /** Damage dealt to enemies. */
+  damage: number;
+  /** Damage taken from anyone, themselves included. */
+  taken: number;
+  /** Enemies this player finished off. */
+  kills: number;
+  /** Damage dealt to themselves. */
+  selfDamage: number;
+}
+
+/** Both winner fields null means a draw. */
 export interface MatchResult {
   winnerId: string | null;
   winnerTeam: TeamId | null;
+  stats: PlayerStats[];
+  /** Turns played, and match length in seconds. */
+  turns: number;
+  seconds: number;
 }
 
 /** Sent often. Small on purpose. */
@@ -93,6 +113,8 @@ export interface MatchSnapshot {
 
 /** Sent once per match (and to late-joining spectators). Terrain is the heavy part. */
 export interface MatchInit {
+  /** Different for every match, so a client can tell a rematch from a resync. */
+  matchId: number;
   mapId: MapId;
   width: number;
   height: number;
