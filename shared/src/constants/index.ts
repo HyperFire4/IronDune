@@ -17,6 +17,14 @@ export const LIMITS = {
   turnSecondsOptions: [0, 20, 30, 45, 60],
 } as const;
 
+/** Dropped connections (phone went to sleep, Wi-Fi blip, server hiccup) get their seat held for a while. */
+export const RECONNECT = {
+  /** Seconds a dropped player's seat is held before they are removed for good. */
+  graceSeconds: 90,
+  /** If it is a dropped player's turn, it is skipped after this many seconds. */
+  awayTurnSeconds: 12,
+} as const;
+
 export const TEAM_IDS: readonly TeamId[] = ['blue', 'red'];
 export const TEAM_LABEL: Record<TeamId, string> = { blue: 'Blue', red: 'Red' };
 

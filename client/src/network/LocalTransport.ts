@@ -1,5 +1,5 @@
 import { RoomManager, type ClientMessage, type ServerMessage } from '@irondune/shared';
-import type { Transport } from './Transport';
+import type { LinkStatus, Transport } from './Transport';
 
 const LOCAL_CONN = 'local-player';
 
@@ -31,6 +31,11 @@ export class LocalTransport implements Transport {
   subscribe(listener: (msg: ServerMessage) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Offline never drops. */
+  onStatus(_listener: (status: LinkStatus) => void): () => void {
+    return () => undefined;
   }
 
   close(): void {

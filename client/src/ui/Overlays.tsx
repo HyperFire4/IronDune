@@ -46,3 +46,32 @@ export function Toast() {
     </div>
   );
 }
+
+/**
+ * The connection dropped. The game keeps trying in the background and takes the seat back
+ * by itself; this strip only says so. It does not block the screen, so the battlefield stays visible.
+ */
+export function ReconnectBanner() {
+  const { reconnecting, leaveRoom } = useSession();
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!reconnecting) return;
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [reconnecting]);
+  if (!reconnecting) return null;
+  const left = Math.max(0, Math.ceil((reconnecting.giveUpAt - now) / 1000));
+  const waited = (now - reconnecting.since) / 1000;
+  return (
+    <div className="reconnect" role="alert">
+      <span className="reconnect__spin" aria-hidden="true" />
+      <div>
+        <p className="reconnect__title">Connection lost. Reconnecting</p>
+        <p className="reconnect__sub">
+          {waited > 8 ? `The server is holding your seat for ${left}s more.` : 'Your seat is being held.'}
+        </p>
+      </div>
+      <Button small variant="ghost" onClick={leaveRoom}>Leave</Button>
+    </div>
+  );
+}

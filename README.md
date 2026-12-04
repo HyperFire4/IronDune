@@ -78,8 +78,8 @@ The server is authoritative, and all authoritative logic lives in `shared/` with
 5. Results screen, damage feedback polish, victory flow, rematch (done)
 6. Special ammo, bigger maps, smoother controls, fairer bot (done)
 7. Full 3D graphics remake, bigger maps, Low/High graphics setting (done)
-8. Spectators in-match, reconnection, edge cases
-9. Polish, audio, deploy
+8. Spectators, reconnection, new home screen, better explosions, graphics polish (done)
+9. Audio, tank classes, final polish
 
 See `docs/DEPLOYMENT.md` to put it online for free.
 
@@ -158,3 +158,27 @@ driving tanks glide between network updates, and snapshots go out 20 times a sec
 
 **Bot difficulty** is `BOT` in `shared/src/constants/match.ts`: aiming error, how fast it zeroes in, the error it never drops below, a fumble chance and how much it misreads the wind.
 Bigger numbers make it easier.
+
+## Phase 8: spectators, reconnect, home screen, explosions
+
+**Reconnect.** When a connection drops (phone asleep, Wi-Fi blip, server hiccup) the server holds the
+player's seat for 90 seconds (`RECONNECT` in `shared/src/constants/index.ts`). The client retries on its
+own and takes the seat back with a private token it got when it joined. If it is that player's turn, the
+turn is skipped after 12 seconds. If no player is connected at all, the match pauses. After a reload or a
+closed tab, the home screen offers **Rejoin** while the seat is still held. Code: `shared/src/rooms/RoomManager.ts`
+(`disconnect`, `onResume`, `tick`), `client/src/network/SocketTransport.ts`, `client/src/network/resume.ts`,
+`client/src/state/session.tsx`.
+
+**Spectators.** "Watch a match" on the home screen (or a link like `?watch=ABCD`) joins as a watcher, in the
+lobby or mid-match. In the lobby anyone can switch between playing and watching. Watchers who chose to watch
+are not pulled into the next match; late joiners still get a seat when there is room.
+
+**Home screen.** A real bot battle runs behind the menu, using the same rules engine and 3D battlefield as a
+match (`client/src/game/showcase.ts`). It loads after the menu paints, and falls back to the painted 2D scene
+if the device is too slow, if Reduce motion is on, or if "Live battle on the home screen" is switched off in
+Settings. The home screen also pings the server's `/health`, which wakes a sleeping free server early.
+
+**Explosions.** `client/src/entities/effects.ts`: white-hot glare, air shock ring, ground ring, glowing spark
+streaks (`streaks.ts`), fire-lit smoke and a lingering plume, a dirt geyser, smoking debris, ground fires after
+firestorm, nuke and kills, a mushroom cloud for the nuke, ammunition cook-off and a turret blown off on a kill.
+Low graphics uses about half the particles with the same shapes.

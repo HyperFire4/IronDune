@@ -38,6 +38,8 @@ export class TankView {
   private wrecked = false;
   private groundShown: number;
   private fallSpeed = 0;
+  /** The turret thrown off by a fatal hit: velocity and spin in the tank's own frame, until it lands. */
+  private pop: { vx: number; vy: number; spin: number; landed: boolean } | null = null;
   private sway = 0;
   private swayVel = 0;
   private lastX: number;
@@ -48,7 +50,7 @@ export class TankView {
   winner = false;
   readonly id: string;
 
-  constructor(s: TankState, private readonly terrain: number[], shadows: boolean) {
+  constructor(s: TankState, private readonly terrain: number[], shadows: boolean, rimColor?: string) {
     this.id = s.id;
     this.x = this.lastX = s.x;
     this.ang = surfaceAngle(terrain, s.x);
@@ -62,6 +64,7 @@ export class TankView {
     const color = PLAYER_COLORS[s.colorIndex % PLAYER_COLORS.length]!;
     this.parts = buildTank(TANK_DESIGNS[DEFAULT_TANK], color);
     this.parts.body.scale.setScalar(TANK.scale);
+    if (rimColor) this.parts.rim.value.set(rimColor).multiplyScalar(0.55);
     if (!shadows) this.parts.body.traverse((o) => (o.castShadow = false));
     this.yaw.add(this.parts.body);
     this.root.add(this.yaw);
@@ -102,6 +105,16 @@ export class TankView {
   kick(): void {
     this.recoil = 1;
     this.swayVel -= this.facing * 6;
+  }
+
+  /**
+   * A fatal hit: the turret blows off, spins through the air and lands beside the hull.
+   * Only played when the kill is seen live (a late joiner just sees the wreck).
+   */
+  blowTurret(): void {
+    if (this.pop) return;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.pop = { vx: side * (70 + Math.random() * 40), vy: 280 + Math.random() * 80, spin: side * -(5 + Math.random() * 5), landed: false };
   }
 
   hit(damage: number): void {
@@ -163,9 +176,28 @@ export class TankView {
     this.sway += this.swayVel * dt;
     if (this.parts.antenna) this.parts.antenna.rotation.z = Math.max(-0.5, Math.min(0.5, this.sway * 0.08)) * s.facing;
 
+    this.updatePop(dt);
     this.updateFlash(dt);
     this.updateHealth(s, dt);
     if (!s.alive && !this.wrecked) this.wreck();
+  }
+
+  private updatePop(dt: number): void {
+    const p = this.pop;
+    if (!p || p.landed) return;
+    const t = this.parts.turret;
+    p.vy -= FALL_GRAVITY * dt;
+    t.position.x += p.vx * dt;
+    t.position.y += p.vy * dt;
+    t.rotation.z += p.spin * dt;
+    t.rotation.x += p.spin * 0.3 * dt;
+    // Lands on the ground beside the hull and rests on its side.
+    if (t.position.y < 9 && p.vy < 0) {
+      t.position.y = 9;
+      t.rotation.z = Math.sign(p.spin) * 2.4;
+      t.rotation.x = 0.3;
+      p.landed = true;
+    }
   }
 
   private updateFlash(dt: number): void {
@@ -186,6 +218,7 @@ export class TankView {
 
   private wreck(): void {
     this.wrecked = true;
+    this.parts.rim.value.setRGB(0, 0, 0);
     for (const m of this.parts.materials) {
       m.color.setRGB(0.22, 0.2, 0.19);
       m.roughness = 0.95;

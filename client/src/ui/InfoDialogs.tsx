@@ -1,3 +1,5 @@
+import { AMMO, type AmmoSpec } from '@irondune/shared';
+import { AmmoIcon } from './ammoIcons';
 import { getServerUrl } from '../network/config';
 import { updateSettings, useSettings } from '../state/settings';
 import { Button } from './Button';
@@ -37,6 +39,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <div className="field">
         <Toggle label="Reduce motion" checked={s.reduceMotion} onChange={(v) => updateSettings({ reduceMotion: v })} />
       </div>
+      <div className="field">
+        <Toggle label="Live battle on the home screen" checked={s.liveMenu} onChange={(v) => updateSettings({ liveMenu: v })} />
+        <span className="hint">Turn off to save battery. It switches itself off if your device struggles.</span>
+      </div>
       <label className="field">
         <span>Game server address</span>
         <input value={s.serverUrl} placeholder={getServerUrl()} spellCheck={false} autoCapitalize="off" onChange={(e) => updateSettings({ serverUrl: e.target.value })} />
@@ -52,6 +58,43 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
     <Dialog title="Credits" onClose={onClose}>
       <p className="plate__sub">Design, code and art are original to this project. Typefaces are Saira Stencil One and Barlow Condensed, both under the SIL Open Font License.</p>
       <div className="dialog__actions"><Button variant="primary" onClick={onClose}>Close</Button></div>
+    </Dialog>
+  );
+}
+
+/** A short field manual: how to aim, move and what each shell does. */
+export function HowToDialog({ onClose }: { onClose: () => void }) {
+  const shells = (Object.values(AMMO) as AmmoSpec[]).filter((a) => a.selectable);
+  return (
+    <Dialog title="How to play" onClose={onClose}>
+      <div className="howto">
+        <section>
+          <h3>Your turn</h3>
+          <ul>
+            <li><b>Aim:</b> drag anywhere on the battlefield. Up and down sets the angle, side to side sets the power.</li>
+            <li><b>Drive:</b> the arrow pads, or A and D. Driving uses fuel.</li>
+            <li><b>Fire:</b> the Fire button or Space. One shot a turn.</li>
+            <li><b>Wind</b> (top right) pushes every shell. Read it before you shoot.</li>
+          </ul>
+        </section>
+        <section>
+          <h3>Shells</h3>
+          <ul className="howto__ammo">
+            {shells.map((a) => (
+              <li key={a.id}><span className="howto__icon"><AmmoIcon id={a.id} /></span><span><b>{a.name}</b> {a.blurb}</span></li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h3>Online</h3>
+          <ul>
+            <li>Create a room and share the four letter code, or send the invite link.</li>
+            <li>Friends can also <b>watch</b> a match live with the room code.</li>
+            <li>If your connection drops, the game reconnects by itself and your seat is held for 90 seconds.</li>
+          </ul>
+        </section>
+      </div>
+      <div className="dialog__actions"><Button variant="primary" onClick={onClose}>Got it</Button></div>
     </Dialog>
   );
 }

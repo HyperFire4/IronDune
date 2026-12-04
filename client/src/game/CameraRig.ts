@@ -20,6 +20,8 @@ export class CameraRig {
   /** Point on the battle plane the camera looks at (server units, y down). */
   x = WORLD.width / 2;
   y = 560;
+  /** Shows the target this fraction of half the view to the right of centre (the home screen's menu sits on the left). */
+  shift = 0;
   private trauma = 0;
   private shakeTime = 0;
   private readonly look = new THREE.Vector3();
@@ -105,7 +107,7 @@ export class CameraRig {
     const sy = s * (Math.sin(t * 1.7 + 1) + Math.sin(t * 3.1) * 0.5) * 9 / this.zoom;
     // Look at a point a little above the target, so the target sits below the middle (like before).
     const lookY = -this.y + (this.height / this.zoom) * 0.08;
-    this.look.set(this.x + sx, lookY + sy, 0);
+    this.look.set(this.x + sx - this.shift * this.halfWidth, lookY + sy, 0);
     this.camera.position.set(this.look.x, this.look.y + Math.sin(PITCH) * d, Math.cos(PITCH) * d);
     this.camera.lookAt(this.look);
     this.camera.near = Math.max(10, d * 0.05);

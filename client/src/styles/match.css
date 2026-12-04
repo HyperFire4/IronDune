@@ -261,3 +261,16 @@
 .hit-flash--on { animation: hit-flash 0.4s ease-out; }
 @keyframes hit-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .wtag__marker, .wtag__crown { animation: none; } }
+
+/* ---------- Phase 8: spectators and dropped connections ---------- */
+.hud__status { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none !important; max-width: 46vw; }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 16px; font-weight: 700; color: var(--paper); background: rgba(18,21,15,0.78); border-left: 4px solid var(--steel-500); white-space: nowrap; animation: hud-in 0.3s ease-out both; }
+.pill--watch { border-left-color: var(--blue); }
+.pill--watch i { width: 9px; height: 9px; border-radius: 50%; background: #e2483a; box-shadow: 0 0 8px #e2483a; animation: blink 1.4s steps(2) infinite; }
+.pill--away { border-left-color: var(--amber); color: var(--amber-hi); white-space: normal; text-align: center; }
+@keyframes blink { 50% { opacity: 0.25; } }
+@media (hover: none), (max-width: 760px) {
+  .hud__status { top: 12px; max-width: 34vw; }
+  .pill { font-size: 14px; padding: 3px 9px; }
+}
+.screen-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, #fffaf0 0%, #ffe3b0 55%, rgba(255,200,140,0.6) 100%); z-index: 1; }

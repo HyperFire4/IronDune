@@ -1,6 +1,6 @@
 import { enterFullscreenOnTouch } from '../platform/fullscreen';
 import { useState } from 'react';
-import { checkStart } from '@irondune/shared';
+import { checkStart, combatants, roomCapacity } from '@irondune/shared';
 import { useSession } from '../state/session';
 import { Button } from './Button';
 import { Roster } from './Roster';
@@ -8,7 +8,7 @@ import { RulesPanel } from './RulesPanel';
 
 export function Lobby() {
   const { room, playerId, kind, send, leaveRoom } = useSession();
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'' | 'room' | 'watch'>('');
   if (!room || !playerId) return null;
 
   const me = room.players.find((p) => p.id === playerId);
@@ -16,16 +16,17 @@ export function Lobby() {
   const check = checkStart(room);
   const local = kind === 'local';
 
-  const copyLink = async () => {
-    const url = `${location.origin}${location.pathname}?room=${room.code}`;
+  const copyLink = async (what: 'room' | 'watch') => {
+    const url = `${location.origin}${location.pathname}?${what}=${room.code}`;
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setCopied(what);
+      setTimeout(() => setCopied(''), 1800);
     } catch {
-      window.prompt('Copy this invite link', url);
+      window.prompt(what === 'room' ? 'Copy this invite link' : 'Copy this watch link', url);
     }
   };
+  const seatFree = combatants(room.players).length < roomCapacity(room.settings);
 
   return (
     <main className="lobby">
@@ -45,7 +46,10 @@ export function Lobby() {
                 <p className="codeplate__label">Room code</p>
                 <p className="codeplate__code" aria-label={`Room code ${room.code.split('').join(' ')}`}>{room.code}</p>
               </div>
-              <Button small onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</Button>
+              <div className="lobby__role">
+                <Button small onClick={() => copyLink('room')}>{copied === 'room' ? 'Link copied' : 'Copy invite link'}</Button>
+                <Button small variant="ghost" onClick={() => copyLink('watch')}>{copied === 'watch' ? 'Link copied' : 'Copy watch link'}</Button>
+              </div>
             </>
           )}
         </div>
@@ -53,7 +57,12 @@ export function Lobby() {
         <Button variant="ghost" onClick={leaveRoom}>Leave room</Button>
       </header>
 
-      {me?.role === 'spectator' && <p className="notice-strip">You are watching this room. You will get a seat if there is space after the match.</p>}
+      {me?.role === 'spectator' && (
+        <div className="notice-strip lobby__role">
+          <span style={{ flex: 1 }}>You are watching this room. Matches start without you, and you see them live.</span>
+          <Button small disabled={!seatFree} onClick={() => send({ type: 'setRole', role: 'player' })}>{seatFree ? 'Take a seat' : 'No free seat'}</Button>
+        </div>
+      )}
 
       <div className="lobby__body">
         <Roster room={room} meId={playerId} send={send} />
@@ -65,6 +74,7 @@ export function Lobby() {
           <>
             <Button variant="primary" disabled={!check.ok} onClick={() => { enterFullscreenOnTouch(); send({ type: 'startMatch' }); }}>Start match</Button>
             <p className="lobby__why" role="status">{check.ok ? 'Everyone is ready.' : check.reason}</p>
+            {!local && me?.role === 'player' && <Button variant="ghost" onClick={() => send({ type: 'setRole', role: 'spectator' })}>Just watch</Button>}
           </>
         ) : me?.role === 'player' ? (
           <>
@@ -72,8 +82,11 @@ export function Lobby() {
               {me.ready ? 'Not ready' : "I'm ready"}
             </Button>
             <p className="lobby__why" role="status">Waiting for the host to start.</p>
+            {!local && <Button variant="ghost" onClick={() => send({ type: 'setRole', role: 'spectator' })}>Just watch</Button>}
           </>
-        ) : null}
+        ) : (
+          <p className="lobby__why" role="status">Watching. The match appears here when the host starts it.</p>
+        )}
       </footer>
     </main>
   );

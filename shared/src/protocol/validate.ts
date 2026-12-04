@@ -27,8 +27,17 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'join': {
       const name = str(raw.name, 64);
       const code = str(raw.code, 16);
-      return name === null || code === null ? null : { type: 'join', code, name };
+      if (name === null || code === null) return null;
+      return raw.spectate === true ? { type: 'join', code, name, spectate: true } : { type: 'join', code, name };
     }
+    case 'resume': {
+      const code = str(raw.code, 16);
+      const playerId = str(raw.playerId, 64);
+      const token = str(raw.token, 128);
+      return code === null || playerId === null || token === null ? null : { type: 'resume', code, playerId, token };
+    }
+    case 'setRole':
+      return raw.role === 'player' || raw.role === 'spectator' ? { type: 'setRole', role: raw.role } : null;
     case 'leave':
     case 'startMatch':
     case 'returnToLobby':

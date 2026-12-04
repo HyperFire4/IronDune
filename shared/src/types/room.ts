@@ -29,6 +29,8 @@ export interface PlayerInfo {
   role: PlayerRole;
   team: TeamId | null;
   ready: boolean;
+  /** False while a player's connection has dropped and the room is holding their seat. Bots are always true. */
+  connected: boolean;
 }
 
 /** Everything a client is allowed to know about a room. */

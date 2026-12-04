@@ -6,12 +6,13 @@ import { useSession } from '../state/session';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 
-type Kind = 'bot' | 'create' | 'join';
+type Kind = 'bot' | 'create' | 'join' | 'watch';
 
 const COPY: Record<Kind, { title: string; blurb: string; action: string }> = {
   bot: { title: 'Play vs bot', blurb: 'Runs entirely in your browser. Use it to test every update without a server or a friend.', action: 'Start practice' },
   create: { title: 'Create room', blurb: 'You become the host and choose the rules. Friends join with the room code.', action: 'Create room' },
   join: { title: 'Join room', blurb: 'Ask the host for the four letter code.', action: 'Join room' },
+  watch: { title: 'Watch a match', blurb: 'Enter the room code to watch without playing. You see every shot live, and you can take a seat in the lobby between matches.', action: 'Start watching' },
 };
 
 export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; initialCode?: string; onClose: () => void }) {
@@ -19,7 +20,8 @@ export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; in
   const { startSolo, createRoom, joinRoom } = useSession();
   const [code, setCode] = useState(initialCode);
   const copy = COPY[kind];
-  const codeOk = kind !== 'join' || code.length === ROOM_CODE_LENGTH;
+  const needsCode = kind === 'join' || kind === 'watch';
+  const codeOk = !needsCode || code.length === ROOM_CODE_LENGTH;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -30,7 +32,7 @@ export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; in
       startSolo(name);
     }
     else if (kind === 'create') void createRoom(name);
-    else void joinRoom(code, name);
+    else void joinRoom(code, name, kind === 'watch');
     onClose();
   };
 
@@ -38,7 +40,7 @@ export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; in
     <Dialog title={copy.title} onClose={onClose}>
       <form onSubmit={submit}>
         <p className="plate__sub">{copy.blurb}</p>
-        {kind === 'join' && (
+        {needsCode && (
           <label className="field">
             <span>Room code</span>
             <input

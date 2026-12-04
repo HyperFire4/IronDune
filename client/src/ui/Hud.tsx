@@ -105,6 +105,7 @@ export function Hud() {
   const [menu, setMenu] = useState(false);
   const [banner, setBanner] = useState<number | null>(null);
   const turn = state?.turn ?? 0;
+  const fullscreen = useFullscreen(); // every hook before the early return below
 
   useEffect(() => {
     if (!turn) return;
@@ -125,8 +126,11 @@ export function Hud() {
   const flying = state.shells[0];
   const sub = state.phase === 'flight' ? `${flying ? AMMO[flying.ammo].name : 'Shell'} away` : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
   const isHost = room.hostId === playerId;
-  const fullscreen = useFullscreen();
   const touch = isTouchDevice();
+  const meInRoom = room.players.find((p) => p.id === playerId);
+  const spectating = meInRoom?.role === 'spectator';
+  const watchers = room.players.filter((p) => p.role === 'spectator').length;
+  const away = room.players.filter((p) => !p.connected && p.role === 'player');
 
   return (
     <div className="hud">
@@ -140,6 +144,16 @@ export function Hud() {
       </section>
 
       <KillFeed />
+
+      <div className="hud__status" aria-live="polite">
+        {spectating && <span className="pill pill--watch"><i aria-hidden="true" />Spectating</span>}
+        {watchers > 0 && !spectating && <span className="pill">{watchers} watching</span>}
+        {away.map((p) => (
+          <span key={p.id} className="pill pill--away">
+            {p.name} lost connection{state.currentId === p.id ? ', turn skipped soon' : ''}
+          </span>
+        ))}
+      </div>
 
       <div className="hud__tr">
         <div className="plate hud__wind"><WindGauge wind={state.wind} /></div>
@@ -196,7 +210,7 @@ export function Hud() {
       <p className="hud__hint">
         {canAct
           ? 'Drag to aim: up / down = angle, forward / back = power · Shift = fine · 1–7 ammo · Space fires · A / D drive · Enter ends turn'
-          : 'The camera follows the action · scroll to zoom'}
+          : spectating ? 'Watching live · the camera follows the action · scroll to zoom' : 'The camera follows the action · scroll to zoom'}
       </p>
 
       {banner !== null && current && (
@@ -210,11 +224,11 @@ export function Hud() {
       {menu && (
         <Dialog title="Match menu" onClose={() => setMenu(false)}>
           <GraphicsField />
-          <p className="plate__sub">Leaving ends your part in this match.</p>
+          <p className="plate__sub">{spectating ? 'You are watching this match.' : 'Leaving ends your part in this match.'}</p>
           <div className="dialog__actions" style={{ justifyContent: 'flex-start' }}>
             <Button variant="ghost" onClick={() => setMenu(false)}>Keep playing</Button>
             {isHost && <Button onClick={() => send({ type: 'returnToLobby' })}>Back to lobby</Button>}
-            <Button variant="danger" onClick={leaveRoom}>Leave match</Button>
+            <Button variant="danger" onClick={leaveRoom}>{spectating ? 'Stop watching' : 'Leave match'}</Button>
           </div>
         </Dialog>
       )}

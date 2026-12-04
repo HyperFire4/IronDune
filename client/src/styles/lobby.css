@@ -31,7 +31,15 @@
 .row--open { background: transparent; border-left-style: dashed; border: 2px dashed var(--steel-700); border-left-width: 6px; color: var(--steel-500); }
 .row--open span { flex: 1; }
 .watchers { margin-top: 18px; color: var(--steel-300); }
-.watchers h3 { font-size: 18px; font-weight: 600; margin-bottom: 4px; }
+.watchers h3 { font-size: 18px; font-weight: 600; margin-bottom: 6px; }
+.watchers__list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.watchers__list li { display: inline-flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; background: var(--steel-800); color: var(--paper); font-weight: 700; font-size: 18px; }
+.watchers__eye { width: 16px; height: 10px; border-radius: 50%; border: 2px solid var(--steel-300); position: relative; }
+.watchers__eye::after { content: ''; position: absolute; inset: 1px 4px; border-radius: 50%; background: var(--steel-300); }
+.lamp--away { color: var(--amber-hi); }
+.lamp--away i { background: var(--amber); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0.2; } }
+.lobby__role { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
 /* rules panel */
 .rules { display: flex; flex-direction: column; gap: 18px; }

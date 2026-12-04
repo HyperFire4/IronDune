@@ -12,6 +12,8 @@ const CREAM = '#f1e4c2';
 export interface TankParts {
   /** Everything that turns with the tank. */
   body: THREE.Group;
+  /** Turret, gun and antenna together, so a fatal hit can throw them off the hull. */
+  turret: THREE.Group;
   /** Rotates to elevate the gun; sits exactly at the rules' barrel pivot. */
   gun: THREE.Group;
   /** The barrel itself, slid back on recoil. */
@@ -24,6 +26,25 @@ export interface TankParts {
   lights: THREE.MeshBasicMaterial | null;
   /** Where exhaust smoke comes out, in body space. */
   exhaust: THREE.Vector3;
+  /** Colour of the soft edge glow that lifts the tank off the background (black = none). */
+  rim: { value: THREE.Color };
+}
+
+/**
+ * Adds a soft glow on the edges that face away from the camera (a fresnel rim), so tanks read
+ * clearly against busy ground. One line of shader maths, so it is the same cost on Low and High.
+ */
+function addRim(mat: THREE.MeshStandardMaterial, rim: { value: THREE.Color }): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = rim;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n  float rimF = 1.0 - saturate(dot(normal, normalize(vViewPosition)));\n  totalEmissiveRadiance += uRim * rimF * rimF * rimF;',
+      );
+  };
+  mat.customProgramCacheKey = () => 'tank-rim';
 }
 
 /** A rounded side profile pushed out into 3D, with bevelled edges that catch the light. */
@@ -115,6 +136,9 @@ export function buildTank(design: TankDesign, color: string): TankParts {
   const paintLight = new THREE.Color(shade(color, 0.18));
   const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.18 });
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.7 });
+  const rim = { value: new THREE.Color(0, 0, 0) };
+  addRim(painted, rim);
+  addRim(metal, rim);
   const body = new THREE.Group();
 
   const T = d.tracks;
@@ -122,6 +146,9 @@ export function buildTank(design: TankDesign, color: string): TankParts {
   const turretBase = H.top - 1;
   const paintParts: THREE.BufferGeometry[] = [];
   const metalParts: THREE.BufferGeometry[] = [];
+  const turretPaint: THREE.BufferGeometry[] = [];
+  const turretMetal: THREE.BufferGeometry[] = [];
+  const turret = new THREE.Group();
 
   // Hull
   paintParts.push(part(extrude(hullShape(d), H.width, 1.6), paint));
@@ -181,20 +208,20 @@ export function buildTank(design: TankDesign, color: string): TankParts {
   }
 
   // Turret
-  paintParts.push(part(extrude(turretShape(d, turretBase), d.turret.width, 2.6), paint));
-  paintParts.push(part(new THREE.CylinderGeometry(d.turret.width * 0.48, d.turret.width * 0.52, 3, 16), paintDark, { x: d.turret.x, y: turretBase + 1 }));
+  turretPaint.push(part(extrude(turretShape(d, turretBase), d.turret.width, 2.6), paint));
+  turretPaint.push(part(new THREE.CylinderGeometry(d.turret.width * 0.48, d.turret.width * 0.52, 3, 16), paintDark, { x: d.turret.x, y: turretBase + 1 }));
   if (d.extras.cupola) {
     const cx = d.turret.x - d.turret.length * 0.18;
     const top = turretBase + d.turret.height;
-    paintParts.push(part(new THREE.CylinderGeometry(5.2, 5.8, 4.5, 14), paintDark, { x: cx, y: top + 1, z: 4 }));
-    metalParts.push(part(new THREE.CylinderGeometry(5.6, 5.6, 1.2, 14), STEEL, { x: cx, y: top + 3.6, z: 4 }));
-    metalParts.push(part(new THREE.BoxGeometry(3, 1.4, 1.4), DARK_STEEL, { x: cx + 5, y: top + 3.6, z: 4 }));
+    turretPaint.push(part(new THREE.CylinderGeometry(5.2, 5.8, 4.5, 14), paintDark, { x: cx, y: top + 1, z: 4 }));
+    turretMetal.push(part(new THREE.CylinderGeometry(5.6, 5.6, 1.2, 14), STEEL, { x: cx, y: top + 3.6, z: 4 }));
+    turretMetal.push(part(new THREE.BoxGeometry(3, 1.4, 1.4), DARK_STEEL, { x: cx + 5, y: top + 3.6, z: 4 }));
   }
   if (d.extras.emblem) {
     for (const side of [-1, 1]) {
       const g = new THREE.ExtrudeGeometry(star(4.6), { depth: 0.5, bevelEnabled: false });
       if (side < 0) g.rotateY(Math.PI);
-      paintParts.push(part(g, CREAM, { x: d.turret.x - 2, y: turretBase + d.turret.height * 0.5, z: side * (d.turret.width / 2 + 0.05) }));
+      turretPaint.push(part(g, CREAM, { x: d.turret.x - 2, y: turretBase + d.turret.height * 0.5, z: side * (d.turret.width / 2 + 0.05) }));
     }
   }
 
@@ -209,6 +236,14 @@ export function buildTank(design: TankDesign, color: string): TankParts {
   const paintMesh = new THREE.Mesh(merged(paintParts), painted);
   const metalMesh = new THREE.Mesh(merged(metalParts), metal);
   body.add(paintMesh, metalMesh, trackMesh);
+  // The turret group pivots at the turret's middle (so it tumbles nicely); its contents are shifted back.
+  turret.position.set(d.turret.x, turretBase + d.turret.height / 2, 0);
+  const turretInner = new THREE.Group();
+  turretInner.position.copy(turret.position).negate();
+  turret.add(turretInner);
+  turretInner.add(new THREE.Mesh(merged(turretPaint), painted));
+  if (turretMetal.length) turretInner.add(new THREE.Mesh(merged(turretMetal), metal));
+  body.add(turret);
 
   // Headlights glow (and bloom on High)
   let lights: THREE.MeshBasicMaterial | null = null;
@@ -232,7 +267,7 @@ export function buildTank(design: TankDesign, color: string): TankParts {
   if (d.barrel.brake) barrelParts.push(part(new THREE.BoxGeometry(5.5, r * 3, r * 3), '#2d3337', { x: L - 2.2 }));
   const barrel = new THREE.Mesh(merged(barrelParts), metal);
   gun.add(barrel);
-  body.add(gun);
+  turretInner.add(gun);
 
   // Antenna, which sways
   let antenna: THREE.Object3D | null = null;
@@ -243,7 +278,7 @@ export function buildTank(design: TankDesign, color: string): TankParts {
     ]);
     antenna = new THREE.Mesh(ag, painted);
     antenna.position.set(d.turret.x - d.turret.length / 2 + 5, turretBase + d.turret.height * 0.8, -8);
-    body.add(antenna);
+    turretInner.add(antenna);
   }
 
   body.traverse((o) => {
@@ -252,5 +287,5 @@ export function buildTank(design: TankDesign, color: string): TankParts {
       o.receiveShadow = true;
     }
   });
-  return { body, gun, barrel, wheels, wheelRadius: wheelR, antenna, materials: [painted, metal, trackMesh.material as THREE.MeshStandardMaterial], lights, exhaust };
+  return { body, turret, gun, barrel, wheels, wheelRadius: wheelR, antenna, materials: [painted, metal, trackMesh.material as THREE.MeshStandardMaterial], lights, exhaust, rim };
 }

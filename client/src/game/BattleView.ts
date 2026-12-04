@@ -6,7 +6,7 @@ import { Labels } from '../entities/Labels';
 import { ShellView } from '../entities/ShellView';
 import { TankView } from '../entities/TankView';
 import { aimControl } from '../network/aimControl';
-import { matchStore, type CameraCommand } from '../network/matchStore';
+import { matchStore, type CameraCommand, type MatchStore } from '../network/matchStore';
 import { Clouds } from '../render/sky';
 import { FOV, Stage } from '../render/Stage';
 import { getSettings } from '../state/settings';
@@ -21,6 +21,16 @@ import type { Quality } from './quality';
 
 const TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
 
+export interface BattleOptions {
+  /** Where match data comes from. The real match uses the shared matchStore. */
+  store?: MatchStore;
+  /**
+   * The home screen's bot battle: nobody plays, so there is no input, no aim line and no camera
+   * buttons. `shift` moves the action sideways on screen (fraction of half the view) to clear the menu.
+   */
+  showcase?: { shift: number };
+}
+
 /**
  * The battlefield in 3D. It draws what the server's snapshots say (via matchStore) and moves the
  * camera; it never decides anything about the game.
@@ -33,10 +43,12 @@ export class BattleView {
   private readonly effects: Effects;
   private readonly clouds: Clouds;
   private readonly weather: Weather;
-  private readonly aim: AimOverlay;
+  private readonly aim: AimOverlay | null;
   private readonly labels: Labels;
   private readonly rig: CameraRig;
-  private readonly input: BattleInput;
+  private readonly input: BattleInput | null;
+  private readonly store: MatchStore;
+  private readonly showcase: boolean;
   private readonly views = new Map<string, TankView>();
   private readonly shells = new Map<number, ShellView>();
   private readonly observer: ResizeObserver;
@@ -58,19 +70,28 @@ export class BattleView {
   private readonly wreckedAt = new Map<string, number>();
   private width = 1;
   private height = 1;
+  /** A white sheet over the screen for the nuke's flash. */
+  private readonly flashEl: HTMLDivElement;
 
   /** Frame-rate watch for Auto graphics: [frames, seconds] since the battlefield settled. */
   private perf = { frames: 0, time: 0, done: false };
 
-  constructor(private readonly host: HTMLElement, private readonly quality: Quality, private readonly onSlow?: () => void) {
-    this.match = matchStore.getInit()!;
+  constructor(
+    private readonly host: HTMLElement,
+    private readonly quality: Quality,
+    private readonly onSlow?: () => void,
+    opts: BattleOptions = {},
+  ) {
+    this.store = opts.store ?? matchStore;
+    this.showcase = Boolean(opts.showcase);
+    this.match = this.store.getInit()!;
     this.art = MAP_ART[this.match.mapId];
     this.calm = getSettings().reduceMotion || (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
     this.stage = new Stage(host, quality, this.art);
     const scene = this.stage.scene;
 
     this.ground = new Ground(this.match, this.art, quality);
-    matchStore.takeDirty(); // the first build already has every crater so far
+    this.store.takeDirty(); // the first build already has every crater so far
     scene.add(this.ground.group);
     scene.add(makeBackdrop(this.ground, this.art, quality));
     scene.add(makeProps(this.ground, this.art, quality));
@@ -81,19 +102,23 @@ export class BattleView {
     this.effects = new Effects(this.ground, this.match.terrain, this.art, quality);
     scene.add(this.effects.group);
 
-    this.aim = new AimOverlay(host);
+    this.flashEl = document.createElement('div');
+    this.flashEl.className = 'screen-flash';
+    host.appendChild(this.flashEl);
+    this.aim = this.showcase ? null : new AimOverlay(host);
     this.labels = new Labels(host);
     this.rig = new CameraRig(this.stage.camera, 1, 1);
-    this.input = new BattleInput(this.stage.canvas, (f) => this.rig.zoomBy(f), () => this.selfFacing());
+    this.rig.shift = opts.showcase?.shift ?? 0;
+    this.input = this.showcase ? null : new BattleInput(this.stage.canvas, (f) => this.rig.zoomBy(f), () => this.selfFacing());
 
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.resize();
-    this.rig.zoom = this.rig.zoomTarget = this.rig.defaultZoom();
-    const state = matchStore.getState();
+    this.rig.zoom = this.rig.zoomTarget = this.rig.defaultZoom() * (this.showcase ? 0.85 : 1);
+    const state = this.store.getState();
     const cur = state?.tanks.find((t) => t.id === state.currentId);
     this.rig.snap(cur?.x ?? 1800, cur?.y ?? 560);
-    matchStore.onCamera((cmd) => this.onCamera(cmd));
+    if (!this.showcase) matchStore.onCamera((cmd) => this.onCamera(cmd));
   }
 
   /** Compile shaders and draw once before the loading text goes away. */
@@ -120,7 +145,7 @@ export class BattleView {
     this.width = w;
     this.height = h;
     this.stage.resize(w, h);
-    this.aim.resize(w, h);
+    this.aim?.resize(w, h);
     this.rig.resize(w, h);
   }
 
@@ -130,8 +155,8 @@ export class BattleView {
   }
 
   private selfFacing(): 1 | -1 {
-    const s = matchStore.getState();
-    return s?.tanks.find((t) => t.id === matchStore.getSelf())?.facing ?? 1;
+    const s = this.store.getState();
+    return s?.tanks.find((t) => t.id === this.store.getSelf())?.facing ?? 1;
   }
 
   /** Screen pixels of a 3D point, or null if it is behind the camera. */
@@ -153,7 +178,7 @@ export class BattleView {
     this.clock += dt;
     this.watchSpeed(now);
     const time = now;
-    const state = matchStore.getState();
+    const state = this.store.getState();
 
     if (this.timers.length) {
       const due = this.timers.filter((t) => t.at <= this.clock);
@@ -166,10 +191,10 @@ export class BattleView {
       if (state.turn !== this.lastTurn) {
         this.lastTurn = state.turn;
         this.focus = null;
-        this.input.newTurn();
+        this.input?.newTurn();
       }
-      this.input.update(dt);
-      const dirty = matchStore.takeDirty();
+      this.input?.update(dt);
+      const dirty = this.store.takeDirty();
       if (dirty) this.ground.update(dirty);
       this.updateTanks(state, dt, time);
       this.syncShells(state, dt, time);
@@ -191,14 +216,14 @@ export class BattleView {
     this.stage.render();
 
     if (state) {
-      const selfId = matchStore.getSelf();
-      const draft = aimControl.getDraft();
-      this.aim.update({
+      const selfId = this.store.getSelf();
+      const draft = this.showcase ? null : aimControl.getDraft();
+      this.aim?.update({
         dt,
         time,
         view: selfId ? this.views.get(selfId) : undefined,
         draft,
-        dragging: this.input.dragging,
+        dragging: this.input?.dragging ?? false,
         wind: state.wind,
         terrain: this.match.terrain,
         project: (x, y) => this.project(x, -y, 0) ?? { x: -9999, y: -9999 },
@@ -214,7 +239,9 @@ export class BattleView {
    * rebuilt on Low. Measured after a few seconds, so loading hiccups do not count.
    */
   private watchSpeed(now: number): void {
-    if (this.perf.done || !this.quality.auto || this.quality.level !== 'high' || !this.onSlow) return;
+    if (this.perf.done || !this.onSlow) return;
+    // The real battle only steps down from High chosen by Auto. The home screen always watches itself.
+    if (!this.showcase && (!this.quality.auto || this.quality.level !== 'high')) return;
     if (this.clock < 4) return;
     if (document.hidden) return;
     this.perf.frames += 1;
@@ -222,7 +249,7 @@ export class BattleView {
     const span = (now - this.perf.time) / 1000;
     if (span < 6) return;
     this.perf.done = true;
-    if (this.perf.frames / span < 30) this.onSlow();
+    if (this.perf.frames / span < (this.showcase ? 26 : 30)) this.onSlow();
   }
 
   /** The first snapshot we see may already hold old blasts and shells (joining mid-match). Do not replay them. */
@@ -232,22 +259,34 @@ export class BattleView {
   }
 
   private updateTanks(state: MatchSnapshot, dt: number, time: number): void {
-    const selfId = matchStore.getSelf();
-    const draft = aimControl.getDraft();
+    const selfId = this.store.getSelf();
+    const draft = this.showcase ? null : aimControl.getDraft();
     for (const t of state.tanks) {
       let v = this.views.get(t.id);
       if (!v) {
-        v = new TankView(t, this.match.terrain, this.quality.shadows);
+        v = new TankView(t, this.match.terrain, this.quality.shadows, this.art.haze);
         this.views.set(t.id, v);
         this.stage.scene.add(v.root);
       }
-      v.update(t, dt, time, t.id === selfId && draft ? draft.angle : undefined, matchStore.getStateAge());
+      v.update(t, dt, time, t.id === selfId && draft ? draft.angle : undefined, this.store.getStateAge());
       const last = this.emitClock.get(t.id) ?? 0;
-      if (t.moving && t.alive && time - last > 70) {
+      if (t.alive && !t.moving && t.id === state.currentId && state.phase === 'aiming' && time - last > 420) {
+        // Idling engine: a lazy puff now and then, so the tank whose turn it is looks alive.
+        this.emitClock.set(t.id, time);
+        this.effects.exhaust(v.exhaustPoint(this.tmp), -t.facing);
+      } else if (t.moving && t.alive && time - last > 70) {
         this.emitClock.set(t.id, time);
         this.effects.dust(v.dustPoint(this.tmp, 1), -t.facing);
         this.effects.dust(v.dustPoint(this.tmp, -1), -t.facing);
         this.effects.exhaust(v.exhaustPoint(this.tmp), -t.facing);
+      }
+      if (t.alive && t.hp < t.maxHp * 0.5) {
+        const badly = t.hp < t.maxHp * 0.25;
+        const smokeKey = `${t.id}:dmg`;
+        if (time - (this.emitClock.get(smokeKey) ?? 0) > (badly ? 150 : 260)) {
+          this.emitClock.set(smokeKey, time);
+          this.effects.damageSmoke(v.smokePoint(this.tmp), badly);
+        }
       }
       if (!t.alive) {
         if (!this.wreckedAt.has(t.id)) this.wreckedAt.set(t.id, this.clock);
@@ -261,7 +300,7 @@ export class BattleView {
   }
 
   private syncShells(state: MatchSnapshot, dt: number, time: number): void {
-    const age = matchStore.getStateAge();
+    const age = this.store.getStateAge();
     const live = new Set<number>();
     for (const s of state.shells) {
       live.add(s.id);
@@ -275,7 +314,7 @@ export class BattleView {
           gun.kick();
           const m = gun.muzzle();
           this.effects.muzzleFlash(m.x, m.y, gun.aimDeg);
-          if (s.owner === matchStore.getSelf() && !this.calm) this.rig.shake(0.18);
+          if (s.owner === this.store.getSelf() && !this.calm) this.rig.shake(0.18);
         }
       }
       v.update(s, age, state.wind, dt, time);
@@ -288,7 +327,7 @@ export class BattleView {
   }
 
   private playBlasts(state: MatchSnapshot): void {
-    const selfId = matchStore.getSelf();
+    const selfId = this.store.getSelf();
     for (const b of state.blasts) {
       if (b.id <= this.lastBlast) continue;
       this.lastBlast = Math.max(this.lastBlast, b.id);
@@ -298,6 +337,9 @@ export class BattleView {
         this.labels.popup(b.x, -b.y + 50, 'INCOMING', '#ff8a73', 20);
       } else {
         this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0, b.ammo);
+        if (b.ammo === 'nuke' && !this.calm) {
+          this.flashEl.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' });
+        }
         if (!this.calm) {
           const near = Math.max(0, 1 - Math.hypot(b.x - this.rig.x, b.y - this.rig.y) / (b.radius * 6));
           if (near > 0.05) this.rig.shake(0.2 + 0.55 * near * Math.min(2, b.radius / 76));
@@ -311,7 +353,11 @@ export class BattleView {
         // Bigger hits get bigger numbers, so you can read how hard something landed at a glance.
         const size = Math.round(Math.min(44, 22 + h.damage * 0.3));
         this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, h.killed ? '#ff6a4d' : '#ffb06b', size);
-        if (h.killed) this.labels.popup(v.x, -v.y + 118, 'DESTROYED', '#efe3c6', 18);
+        if (h.killed) {
+          this.labels.popup(v.x, -v.y + 118, 'DESTROYED', '#efe3c6', 18);
+          v.blowTurret();
+          this.effects.cookOff(v.x, v.y - 24);
+        }
         if (h.id === selfId && !this.calm) {
           this.labels.hurt();
           this.rig.shake(0.45 + Math.min(0.4, h.damage / 100));
@@ -366,17 +412,18 @@ export class BattleView {
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
-    matchStore.onCamera(null);
+    if (!this.showcase) matchStore.onCamera(null);
     this.observer.disconnect();
-    this.input.dispose();
+    this.input?.dispose();
     for (const v of this.views.values()) v.dispose();
     for (const s of this.shells.values()) s.dispose();
     this.effects.dispose();
     this.clouds.dispose();
     this.weather.dispose();
     this.ground.dispose();
-    this.aim.dispose();
+    this.aim?.dispose();
     this.labels.dispose();
+    this.flashEl.remove();
     this.stage.dispose();
   }
 }

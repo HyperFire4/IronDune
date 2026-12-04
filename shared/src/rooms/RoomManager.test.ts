@@ -150,6 +150,9 @@ describe('RoomManager', () => {
     expect(r.players).toHaveLength(1);
     expect(r.hostId).toBe(r.players[0]!.id);
     h.mgr.disconnect('b');
+    // A dropped connection holds the seat for a while, then the empty room goes.
+    expect(h.mgr.roomCount).toBe(1);
+    h.mgr.tick(100_000);
     expect(h.mgr.roomCount).toBe(0);
   });
 

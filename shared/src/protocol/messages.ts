@@ -1,10 +1,15 @@
 import type { AmmoId } from '../constants/ammo';
-import type { MatchInit, MatchSnapshot, RoomSnapshot, SettingsPatch, TeamId } from '../types';
+import type { MatchInit, MatchSnapshot, PlayerRole, RoomSnapshot, SettingsPatch, TeamId } from '../types';
 
 /** Everything a client may ask the server to do. Clients send intentions, never outcomes. */
 export type ClientMessage =
   | { type: 'create'; name: string; settings?: SettingsPatch; withBot?: boolean }
-  | { type: 'join'; code: string; name: string }
+  /** `spectate` joins as a watcher even when the room has a free seat. */
+  | { type: 'join'; code: string; name: string; spectate?: boolean }
+  /** Take back a seat after the connection dropped. The token came with 'joined'. */
+  | { type: 'resume'; code: string; playerId: string; token: string }
+  /** Lobby only: switch between playing and watching. */
+  | { type: 'setRole'; role: PlayerRole }
   | { type: 'leave' }
   | { type: 'setReady'; ready: boolean }
   | { type: 'setTeam'; team: TeamId }
@@ -35,12 +40,14 @@ export type ErrorCode =
   | 'bad_state'
   | 'team_full'
   | 'cannot_start'
-  | 'too_many_players';
+  | 'too_many_players'
+  | 'resume_failed';
 
 export type LeftReason = 'left' | 'kicked' | 'connection_lost';
 
 export type ServerMessage =
-  | { type: 'joined'; playerId: string; room: RoomSnapshot }
+  /** `token` lets this player take their seat back if the connection drops. Keep it private. */
+  | { type: 'joined'; playerId: string; room: RoomSnapshot; token: string }
   | { type: 'room'; room: RoomSnapshot }
   | { type: 'left'; reason: LeftReason }
   | { type: 'matchInit'; init: MatchInit }

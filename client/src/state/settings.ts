@@ -9,6 +9,8 @@ export interface UserSettings {
   graphics: GraphicsQuality;
   volume: number; // 0..1, used from the audio phase onward
   reduceMotion: boolean;
+  /** The home screen shows a live 3D bot battle (off = a light flat picture). */
+  liveMenu: boolean;
   /** Empty string = use the build-time / default server address. */
   serverUrl: string;
 }
@@ -22,6 +24,7 @@ const defaults = (): UserSettings => ({
   reduceMotion:
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   serverUrl: '',
+  liveMenu: true,
 });
 
 function load(): UserSettings {

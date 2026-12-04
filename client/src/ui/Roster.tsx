@@ -19,7 +19,9 @@ function Row({ p, room, meId, send }: { p: PlayerInfo; room: RoomSnapshot; meId:
       {p.id === meId && <span className="chip">You</span>}
       {isHost && <span className="chip chip--host">Host</span>}
       {p.isBot && <span className="chip chip--bot">Bot</span>}
-      {!isHost && (
+      {!p.connected ? (
+        <span className="lamp lamp--away"><i aria-hidden="true" />Reconnecting</span>
+      ) : !isHost && (
         <span className="lamp" data-on={p.ready}><i aria-hidden="true" />{p.ready ? 'Ready' : 'Not ready'}</span>
       )}
       {iAmHost && p.isBot && <Button small variant="ghost" onClick={() => send({ type: 'removeBot', botId: p.id })} aria-label={`Remove ${p.name}`}>Remove</Button>}
@@ -76,8 +78,21 @@ export function Roster({ room, meId, send }: Props) {
       )}
       {watchers.length > 0 && (
         <div className="watchers">
-          <h3>Watching</h3>
-          <p>{watchers.map((p) => p.name).join(', ')}</p>
+          <h3>Watching <span className="hint">{watchers.length}</span></h3>
+          <ul className="watchers__list">
+            {watchers.map((p) => (
+              <li key={p.id}>
+                <span className="watchers__eye" aria-hidden="true" />
+                {p.name}
+                {p.id === meId && <span className="chip">You</span>}
+                {p.id === room.hostId && <span className="chip chip--host">Host</span>}
+                {!p.connected && <span className="hint">(reconnecting)</span>}
+                {room.hostId === meId && p.id !== meId && (
+                  <Button small variant="ghost" onClick={() => send({ type: 'kick', playerId: p.id })} aria-label={`Remove ${p.name}`}>Remove</Button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </section>

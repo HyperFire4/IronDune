@@ -27,6 +27,11 @@ export class Debris {
   private readonly pos = new THREE.Vector3();
   private readonly scl = new THREE.Vector3();
   private readonly colors: THREE.Color[];
+  /** Chunks that leave a smoke trail while they fly (set per burst). */
+  private readonly smoky: Uint8Array;
+  private trailClock = 0;
+  /** Called now and then for each smoking chunk still in the air: put a puff of smoke there. */
+  onTrail: ((x: number, y: number, z: number) => void) | null = null;
 
   constructor(private readonly ground: Ground, art: MapArt, quality: Quality) {
     this.n = quality.level === 'high' ? 260 : 100;
@@ -42,6 +47,7 @@ export class Debris {
     this.s = new Float32Array(this.n);
     this.life = new Float32Array(this.n);
     this.age = new Float32Array(this.n);
+    this.smoky = new Uint8Array(this.n);
     this.colors = [art.rock, art.strata[1]!, art.ground.slope, art.strata[3]!].map((c) => new THREE.Color(c));
     for (let i = 0; i < this.n; i += 1) {
       this.mesh.setMatrixAt(i, this.m.makeScale(0, 0, 0));
@@ -49,7 +55,8 @@ export class Debris {
     }
   }
 
-  burst(x: number, y: number, count: number, size: number): void {
+  /** `smokeShare` is the fraction of chunks that trail smoke (burning bits of a big blast). */
+  burst(x: number, y: number, count: number, size: number, smokeShare = 0): void {
     for (let k = 0; k < count; k += 1) {
       const i = this.cursor;
       this.cursor = (this.cursor + 1) % this.n;
@@ -63,12 +70,16 @@ export class Debris {
       this.s[i] = rand(1.6, 4.6) * Math.min(1.8, Math.sqrt(size));
       this.life[i] = rand(2.5, 4);
       this.age[i] = 0;
+      this.smoky[i] = Math.random() < smokeShare ? 1 : 0;
     }
   }
 
   update(dt: number): void {
     if (this.live === 0) return;
     let live = 0;
+    this.trailClock += dt;
+    const puff = this.onTrail !== null && this.trailClock > 0.045;
+    if (puff) this.trailClock = 0;
     for (let i = 0; i < this.n; i += 1) {
       if (this.life[i]! <= 0) continue;
       const age = (this.age[i] = this.age[i]! + dt);
@@ -96,6 +107,9 @@ export class Debris {
       this.r[j] += this.w[j]! * dt;
       this.r[j + 1] += this.w[j + 1]! * dt;
       this.r[j + 2] += this.w[j + 2]! * dt;
+      if (puff && this.smoky[i] && age < 1.6 && Math.abs(this.v[j + 1]!) + Math.abs(this.v[j]!) > 120) {
+        this.onTrail!(this.p[j]!, this.p[j + 1]!, this.p[j + 2]!);
+      }
       const fade = Math.min(1, (this.life[i]! - age) / 0.6);
       this.e.set(this.r[j]!, this.r[j + 1]!, this.r[j + 2]!);
       this.q.setFromEuler(this.e);

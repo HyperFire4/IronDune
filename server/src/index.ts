@@ -25,6 +25,10 @@ const http = createServer((req, res) => {
 const io = new Server(http, {
   cors: { origin: ORIGINS.includes('*') ? true : ORIGINS },
   maxHttpBufferSize: 10_000, // our messages are tiny; reject anything large
+  // Notice dead connections within about 15 seconds. The player's seat is held for a while
+  // afterwards (see RECONNECT in shared), so a slow phone does not lose its match.
+  pingInterval: 8_000,
+  pingTimeout: 7_000,
 });
 
 const manager = new RoomManager((connId: string, msg: ServerMessage) => {

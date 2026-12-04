@@ -11,7 +11,7 @@ type Listener = () => void;
  * frame, and React reads it for the HUD. The battle view never talks to React directly, and neither knows
  * about sockets. Keeping this seam small is what lets offline and online matches share all rendering.
  */
-class MatchStore {
+export class MatchStore {
   private initData: MatchInit | null = null;
   private stateData: MatchSnapshot | null = null;
   private receivedAt = 0;
@@ -22,6 +22,9 @@ class MatchStore {
   private readonly listeners = new Set<Listener>();
   private sender: ((msg: ClientMessage) => void) | null = null;
   private cameraHandler: ((cmd: CameraCommand) => void) | null = null;
+
+  /** `driveAim` = this store feeds the player's own aiming (false for the home screen's bot battle). */
+  constructor(private readonly driveAim = true) {}
 
   getInit = (): MatchInit | null => this.initData;
   getState = (): MatchSnapshot | null => this.stateData;
@@ -54,7 +57,7 @@ class MatchStore {
     }
     this.resyncPending = false;
     this.stateData = null;
-    aimControl.reset();
+    if (this.driveAim) aimControl.reset();
     this.emit();
   }
 
@@ -70,7 +73,7 @@ class MatchStore {
     }
     this.stateData = state;
     this.receivedAt = performance.now();
-    aimControl.onState(state, this.selfId);
+    if (this.driveAim) aimControl.onState(state, this.selfId);
     this.emit();
   }
 
@@ -79,7 +82,7 @@ class MatchStore {
     this.initData = null;
     this.stateData = null;
     this.dirty = null;
-    aimControl.reset();
+    if (this.driveAim) aimControl.reset();
     this.emit();
   }
 
@@ -90,7 +93,7 @@ class MatchStore {
 
   setSender(fn: ((msg: ClientMessage) => void) | null): void {
     this.sender = fn;
-    aimControl.setSender(fn);
+    if (this.driveAim) aimControl.setSender(fn);
   }
   send(msg: ClientMessage): void {
     this.sender?.(msg);

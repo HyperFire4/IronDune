@@ -1,5 +1,5 @@
 import {
-  BOT_NAMES, DEFAULT_SETTINGS, LIMITS, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
+  BOT_NAMES, DEFAULT_SETTINGS, LIMITS, RECONNECT, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
 } from '../constants';
 import {
   applySettingsPatch, checkStart, combatants, pickTeam, reconcileTeams, roomCapacity,
@@ -18,8 +18,16 @@ interface Room {
   status: RoomStatus;
   settings: RoomSettings;
   players: PlayerInfo[];
-  /** playerId -> connection id. Bots have no connection. */
+  /** playerId -> connection id. Bots, and players whose connection dropped, have none. */
   conns: Map<string, string>;
+  /** playerId -> secret that lets that player take their seat back after a dropped connection. */
+  tokens: Map<string, string>;
+  /** playerId -> seconds left before a dropped player is removed for good. */
+  away: Map<string, number>;
+  /** Seconds the current player has been away during their turn. */
+  awayTurn: number;
+  /** Spectators who chose to watch (they are not given a seat when the match ends). */
+  watchers: Set<string>;
   match: Match | null;
   brains: Map<string, BotBrain>;
   sendAcc: number;
@@ -58,6 +66,8 @@ export class RoomManager {
     switch (msg.type) {
       case 'create': return this.onCreate(connId, msg);
       case 'join': return this.onJoin(connId, msg);
+      case 'resume': return this.onResume(connId, msg);
+      case 'setRole': return this.onSetRole(connId, msg);
       case 'leave': return this.onLeave(connId);
       case 'setReady': return this.onSetReady(connId, msg);
       case 'setTeam': return this.onSetTeam(connId, msg);
@@ -76,9 +86,24 @@ export class RoomManager {
     }
   }
 
-  /** Call when a connection drops. */
+  /**
+   * Call when a connection drops. The player keeps their seat for RECONNECT.graceSeconds,
+   * so a phone that went to sleep or a flaky network can come back with 'resume'.
+   */
   disconnect(connId: string): void {
-    this.removeConn(connId);
+    const session = this.sessions.get(connId);
+    if (!session) return;
+    this.sessions.delete(connId);
+    const room = this.rooms.get(session.roomCode);
+    const me = room?.players.find((p) => p.id === session.playerId);
+    if (!room || !me) return;
+    if (room.conns.get(me.id) !== connId) return; // an old connection this player already replaced
+    room.conns.delete(me.id);
+    me.connected = false;
+    me.ready = false;
+    room.away.set(me.id, RECONNECT.graceSeconds);
+    room.match?.setMove(me.id, 0);
+    this.broadcast(room);
   }
 
   // ---------------------------------------------------------------- handlers
@@ -98,12 +123,16 @@ export class RoomManager {
       brains: new Map(),
       sendAcc: 0,
       pending: false,
+      tokens: new Map(),
+      away: new Map(),
+      awayTurn: 0,
+      watchers: new Set(),
     };
     const host = this.addHuman(room, connId, msg.name, 'player');
     room.hostId = host.id;
     this.rooms.set(room.code, room);
     if (msg.withBot) this.addBot(room);
-    this.send(connId, { type: 'joined', playerId: host.id, room: this.snapshot(room) });
+    this.sendJoined(room, connId, host.id);
   }
 
   private onJoin(connId: string, msg: Msg<'join'>): void {
@@ -114,7 +143,12 @@ export class RoomManager {
     if (!room) return this.err(connId, 'not_found', 'No room with that code. Check it and try again.');
 
     let role: PlayerRole;
-    if (room.status === 'lobby') {
+    if (msg.spectate) {
+      if (room.players.filter((p) => p.role === 'spectator').length >= LIMITS.maxSpectators) {
+        return this.err(connId, 'room_full', 'That room has no spectator seats left.');
+      }
+      role = 'spectator';
+    } else if (room.status === 'lobby') {
       if (combatants(room.players).length >= roomCapacity(room.settings)) {
         return this.err(connId, 'room_full', 'That room is full.');
       }
@@ -128,17 +162,67 @@ export class RoomManager {
       role = 'spectator';
     }
     const player = this.addHuman(room, connId, msg.name, role);
-    if (room.match) {
-      this.send(connId, { type: 'matchInit', init: room.match.init });
-      this.send(connId, { type: 'match', state: room.match.snapshot() });
-    }
-    this.send(connId, { type: 'joined', playerId: player.id, room: this.snapshot(room) });
+    if (msg.spectate) room.watchers.add(player.id);
+    this.sendMatch(room, connId);
+    this.sendJoined(room, connId, player.id);
     this.broadcast(room, connId);
   }
 
+  /** A player whose connection dropped comes back and takes their seat again. */
+  private onResume(connId: string, msg: Msg<'resume'>): void {
+    if (this.sessions.has(connId)) {
+      return this.err(connId, 'already_in_room', 'Leave your current room first.');
+    }
+    const room = this.rooms.get(msg.code.trim().toUpperCase());
+    const me = room?.players.find((p) => p.id === msg.playerId && !p.isBot);
+    if (!room || !me || room.tokens.get(me.id) !== msg.token) {
+      return this.err(connId, 'resume_failed', 'That match has ended or the server restarted, so your seat is gone.');
+    }
+    // The old connection may not have noticed it is dead yet. It no longer speaks for this player.
+    const old = room.conns.get(me.id);
+    if (old) this.sessions.delete(old);
+    room.conns.set(me.id, connId);
+    room.away.delete(me.id);
+    me.connected = true;
+    this.sessions.set(connId, { roomCode: room.code, playerId: me.id });
+    this.sendMatch(room, connId);
+    this.sendJoined(room, connId, me.id);
+    this.broadcast(room, connId);
+  }
+
+  /** Lobby only: a player stands up to watch, or a watcher takes a free seat. */
+  private onSetRole(connId: string, msg: Msg<'setRole'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (room.status !== 'lobby') return this.err(connId, 'bad_state', 'You can only switch between playing and watching in the lobby.');
+    if (me.role === msg.role) return;
+    if (msg.role === 'spectator') {
+      if (room.players.filter((p) => p.role === 'spectator').length >= LIMITS.maxSpectators) {
+        return this.err(connId, 'room_full', 'No spectator seats left.');
+      }
+      me.role = 'spectator';
+      me.team = null;
+      me.ready = false;
+      room.watchers.add(me.id);
+    } else {
+      if (combatants(room.players).length >= roomCapacity(room.settings)) {
+        return this.err(connId, 'room_full', 'There is no free seat. The host can make the room bigger.');
+      }
+      me.role = 'player';
+      me.team = pickTeam(room.players, room.settings);
+      me.ready = false;
+      room.watchers.delete(me.id);
+    }
+    this.broadcast(room);
+  }
+
   private onLeave(connId: string): void {
-    if (!this.sessions.has(connId)) return;
-    this.removeConn(connId);
+    const s = this.sessions.get(connId);
+    if (!s) return;
+    this.sessions.delete(connId);
+    const room = this.rooms.get(s.roomCode);
+    if (room) this.removePlayer(room, s.playerId);
     this.send(connId, { type: 'left', reason: 'left' });
   }
 
@@ -221,9 +305,9 @@ export class RoomManager {
       return this.err(connId, 'bad_request', 'You cannot remove that player.');
     }
     const targetConn = room.conns.get(target.id);
-    if (!targetConn) return;
-    this.removeConn(targetConn);
-    this.send(targetConn, { type: 'left', reason: 'kicked' });
+    if (targetConn) this.sessions.delete(targetConn);
+    this.removePlayer(room, target.id);
+    if (targetConn) this.send(targetConn, { type: 'left', reason: 'kicked' });
   }
 
   private onStartMatch(connId: string): void {
@@ -259,6 +343,7 @@ export class RoomManager {
     room.brains.clear();
     room.sendAcc = 0;
     room.pending = false;
+    room.awayTurn = 0;
     for (const c of room.conns.values()) {
       this.send(c, { type: 'matchInit', init: room.match.init });
       this.send(c, { type: 'match', state: room.match.snapshot() });
@@ -275,9 +360,9 @@ export class RoomManager {
     room.match = null;
     room.brains.clear();
     for (const p of room.players) if (!p.isBot) p.ready = false;
-    // Spectators get a seat if there is space, in the order they arrived.
+    // Late joiners who had to watch get a seat if there is space, in the order they arrived.
     for (const p of room.players) {
-      if (p.role !== 'spectator') continue;
+      if (p.role !== 'spectator' || room.watchers.has(p.id)) continue;
       if (combatants(room.players).length >= roomCapacity(room.settings)) break;
       p.role = 'player';
       p.team = pickTeam(room.players, room.settings);
@@ -329,10 +414,29 @@ export class RoomManager {
    * with the real time elapsed since the previous call.
    */
   tick(dtMs: number): void {
-    const dt = Math.min(Math.max(dtMs, 0), 100) / 1000;
-    for (const room of this.rooms.values()) {
+    const real = Math.max(dtMs, 0) / 1000;
+    const dt = Math.min(real, 0.1);
+    for (const room of [...this.rooms.values()]) {
+      // Seats held for dropped players run out in real time, whatever the match is doing.
+      for (const [id, left] of [...room.away]) {
+        if (left - real > 0) room.away.set(id, left - real);
+        else this.removePlayer(room, id);
+      }
       const match = room.match;
-      if (!match) continue;
+      if (!match || !this.rooms.has(room.code)) continue;
+      // No player connected (everyone's phone is asleep): hold the match still until someone is back,
+      // so the bots do not shoot sleeping players. Spectators alone do not keep it running.
+      if (!room.players.some((p) => !p.isBot && p.role === 'player' && p.connected)) continue;
+      const cur = match.current;
+      if (cur && room.away.has(cur) && match.phase === 'aiming') {
+        room.awayTurn += dt;
+        if (room.awayTurn >= RECONNECT.awayTurnSeconds) {
+          room.awayTurn = 0;
+          if (match.endTurn(cur)) room.pending = true;
+        }
+      } else {
+        room.awayTurn = 0;
+      }
       for (const p of room.players) {
         if (!p.isBot || p.role !== 'player') continue;
         let brain = room.brains.get(p.id);
@@ -364,9 +468,11 @@ export class RoomManager {
       role,
       team: role === 'player' ? pickTeam(room.players, room.settings) : null,
       ready: false,
+      connected: true,
     };
     room.players.push(player);
     room.conns.set(player.id, connId);
+    room.tokens.set(player.id, this.newToken());
     this.sessions.set(connId, { roomCode: room.code, playerId: player.id });
     return player;
   }
@@ -382,30 +488,51 @@ export class RoomManager {
       role: 'player',
       team: pickTeam(room.players, room.settings, preferredTeam),
       ready: true,
+      connected: true,
     };
     room.players.push(bot);
     return bot;
   }
 
-  private removeConn(connId: string): void {
-    const session = this.sessions.get(connId);
-    if (!session) return;
-    this.sessions.delete(connId);
-    const room = this.rooms.get(session.roomCode);
-    if (!room) return;
-    room.conns.delete(session.playerId);
-    room.match?.removePlayer(session.playerId);
-    room.players = room.players.filter((p) => p.id !== session.playerId);
+  /** A player leaves the room for good (left, kicked, or their held seat ran out). */
+  private removePlayer(room: Room, playerId: string): void {
+    room.conns.delete(playerId);
+    room.tokens.delete(playerId);
+    room.away.delete(playerId);
+    room.watchers.delete(playerId);
+    room.match?.removePlayer(playerId);
+    room.players = room.players.filter((p) => p.id !== playerId);
 
-    if (room.conns.size === 0) {
+    const humans = room.players.filter((p) => !p.isBot);
+    if (humans.length === 0) {
       this.rooms.delete(room.code); // only bots left: nobody to play with
       return;
     }
-    if (room.hostId === session.playerId) {
-      const humans = room.players.filter((p) => !p.isBot);
-      room.hostId = (humans.find((p) => p.role === 'player') ?? humans[0]!).id;
+    if (room.hostId === playerId) {
+      // Prefer someone who is connected and playing.
+      const pick = humans.find((p) => p.connected && p.role === 'player') ?? humans.find((p) => p.connected) ?? humans[0]!;
+      room.hostId = pick.id;
     }
     this.broadcast(room);
+  }
+
+  private sendJoined(room: Room, connId: string, playerId: string): void {
+    this.send(connId, { type: 'joined', playerId, room: this.snapshot(room), token: room.tokens.get(playerId) ?? '' });
+  }
+
+  /** Someone arriving mid-match (late joiner or a player coming back) gets the battlefield first. */
+  private sendMatch(room: Room, connId: string): void {
+    if (!room.match) return;
+    this.send(connId, { type: 'matchInit', init: room.match.init });
+    this.send(connId, { type: 'match', state: room.match.snapshot() });
+  }
+
+  private newToken(): string {
+    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+    if (c?.randomUUID) return c.randomUUID();
+    let t = '';
+    for (let i = 0; i < 4; i += 1) t += Math.floor(Math.random() * 0x100000000).toString(36);
+    return t;
   }
 
   private uniqueName(room: Room, name: string): string {
