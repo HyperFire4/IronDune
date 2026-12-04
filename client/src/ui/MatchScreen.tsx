@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMatchInit } from '../network/matchStore';
 import { fullscreenSupported } from '../platform/fullscreen';
+import { useSettings } from '../state/settings';
 import { Hud } from './Hud';
 
-/** Hosts the Phaser canvas and lays the React HUD over it. */
+/** Hosts the 3D battlefield and lays the React HUD over it. */
 export function MatchScreen() {
   const init = useMatchInit();
   const host = useRef<HTMLDivElement>(null);
@@ -11,6 +12,8 @@ export function MatchScreen() {
   const [ready, setReady] = useState(false);
   const ready0 = Boolean(init);
   const matchId = init?.matchId;
+  const { graphics } = useSettings();
+  const [rebuild, setRebuild] = useState(0);
 
   useEffect(() => {
     if (!ready0 || !host.current) return;
@@ -18,7 +21,7 @@ export function MatchScreen() {
     let cancelled = false;
     let destroy: (() => void) | undefined;
     import('../game/mountBattle')
-      .then((m) => m.mountBattle(host.current!))
+      .then((m) => m.mountBattle(host.current!, () => setRebuild((n) => n + 1)))
       .then((h) => {
         if (cancelled) h.destroy();
         else {
@@ -27,11 +30,12 @@ export function MatchScreen() {
         }
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not start the battlefield.'));
+    // WebGL missing or blocked shows up as an error above; the message says what to try.
     return () => {
       cancelled = true;
       destroy?.();
     };
-  }, [ready0, matchId]);
+  }, [ready0, matchId, graphics, rebuild]); // changing the graphics setting rebuilds the battlefield
 
   return (
     <main className="battle" data-map={init?.mapId ?? 'desert'}>

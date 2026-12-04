@@ -69,7 +69,11 @@ describe('special ammo', () => {
     const b = AMMO[ammo].behaviour;
     if (b?.volley) expect(shells.size).toBe(b.volley.count);
     if (b?.splitAtApex) expect([...shells].filter((x) => x.endsWith(':' + b.splitAtApex!.child)).length).toBe(b.splitAtApex.count);
-    if (b?.splashOnImpact) expect(blasts.size).toBe(1 + b.splashOnImpact.count);
+    if (b?.splashOnImpact) {
+      // A piece thrown off the edge of the map leaves without a blast, so allow for one or two.
+      expect(blasts.size).toBeGreaterThan(b.splashOnImpact.count - 1);
+      expect(blasts.size).toBeLessThanOrEqual(1 + b.splashOnImpact.count);
+    }
     if (b?.airstrike) expect(blasts.size).toBe(1 + b.airstrike.count);
     expect(blasts.size).toBeGreaterThan(0);
     // Let the dust settle: the turn moves on (or the match ended).

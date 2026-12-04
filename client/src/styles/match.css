@@ -235,3 +235,29 @@
 }
 /* The desktop hint sits at the top now, clear of the wider Fire / ammo row. */
 .hud__hint { top: 16px; bottom: auto; max-width: min(46vw, 640px); }
+
+/* ---------- 3D battlefield overlays (Phase 7) ---------- */
+.battle__canvas { overflow: hidden; }
+.battle__aim, .world-labels { position: absolute; inset: 0; pointer-events: none; }
+.world-labels { overflow: hidden; }
+.wtag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.wtag > * { position: absolute; }
+.wtag__name { left: 0; bottom: 14px; transform: translateX(-50%); font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 17px; color: #efe3c6; white-space: nowrap; line-height: 1; text-shadow: 0 0 3px #12150f, 0 0 3px #12150f, 0 1px 2px #12150f; }
+.wtag__bar { left: -28px; bottom: 2px; width: 56px; height: 8px; background: rgba(18,21,15,0.85); border-radius: 2px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.35); }
+.wtag__bar i { position: absolute; left: 1.5px; top: 1.5px; height: 5px; border-radius: 1px; max-width: 53px; }
+.wtag__ghost { background: rgba(243,230,196,0.85); }
+.wtag__hp { background: #8a9a4b; transition: background-color 0.3s; }
+.wtag__hp[data-tone='warn'] { background: #e8a02b; }
+.wtag__hp[data-tone='bad'] { background: #d0513f; }
+.wtag__marker { display: none; width: 0; height: 0; border-left: 10px solid transparent; border-right: 10px solid transparent; border-top: 15px solid #e8792b; filter: drop-shadow(0 0 1px #12150f) drop-shadow(0 1px 1px #12150f); left: -10px; bottom: 36px; animation: tag-bob 1.05s ease-in-out infinite; }
+.wtag[data-current='true'] .wtag__marker { display: block; }
+.wtag__crown { display: none; width: 30px; height: 21px; background: #f5c542; clip-path: polygon(0 100%, 0 20%, 27% 57%, 50% 0, 73% 57%, 100% 20%, 100% 100%); left: -15px; bottom: 36px; animation: tag-bob 1.25s ease-in-out infinite; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.5)); }
+.wtag[data-winner='true'] .wtag__crown { display: block; }
+.wtag[data-alive='false'] .wtag__name, .wtag[data-alive='false'] .wtag__bar { display: none; }
+@keyframes tag-bob { 50% { transform: translateY(-6px); } }
+.wpopup { position: absolute; left: 0; top: 0; font-family: 'Saira Stencil One', 'Barlow Condensed', sans-serif; white-space: nowrap; will-change: transform, opacity;
+  -webkit-text-stroke: 2px #12150f; paint-order: stroke fill; text-shadow: 0 2px 4px rgba(0,0,0,0.45); }
+.hit-flash { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(210,40,20,0.55) 100%); }
+.hit-flash--on { animation: hit-flash 0.4s ease-out; }
+@keyframes hit-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wtag__marker, .wtag__crown { animation: none; } }

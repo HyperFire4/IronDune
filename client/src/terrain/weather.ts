@@ -1,0 +1,81 @@
+import * as THREE from 'three';
+import { pointsMaterial } from '../entities/particles';
+import { mulberry32 } from '../game/rng';
+import type { MapArt } from './mapArt';
+
+/**
+ * Something always moving in the air: falling snow, blowing sand or drifting dust.
+ * Particles live in a box that follows the camera, wrapping around its edges, so a few hundred
+ * of them fill the screen at any zoom.
+ */
+export class Weather {
+  readonly points: THREE.Points;
+  private readonly pos: Float32Array;
+  private readonly seed: Float32Array;
+  private readonly kind: MapArt['weather'];
+  private time = 0;
+
+  constructor(art: MapArt, private readonly count: number) {
+    this.kind = art.weather;
+    const rnd = mulberry32(99);
+    this.pos = new Float32Array(count * 3);
+    this.seed = new Float32Array(count);
+    const col = new Float32Array(count * 3);
+    const alpha = new Float32Array(count);
+    const size = new Float32Array(count);
+    const soft = new Float32Array(count);
+    const c = new THREE.Color(this.kind === 'snow' ? '#ffffff' : art.dust);
+    for (let i = 0; i < count; i += 1) {
+      this.pos[i * 3] = rnd();
+      this.pos[i * 3 + 1] = rnd();
+      this.pos[i * 3 + 2] = rnd();
+      this.seed[i] = rnd();
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      alpha[i] = this.kind === 'snow' ? 0.6 + rnd() * 0.4 : 0.18 + rnd() * 0.3;
+      size[i] = this.kind === 'snow' ? 2.5 + rnd() * 3 : this.kind === 'sand' ? 1.6 + rnd() * 2 : 2 + rnd() * 3;
+      soft[i] = this.kind === 'snow' ? 0.5 : 1;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('pcolor', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('palpha', new THREE.BufferAttribute(alpha, 1));
+    geo.setAttribute('psize', new THREE.BufferAttribute(size, 1));
+    geo.setAttribute('psoft', new THREE.BufferAttribute(soft, 1));
+    this.points = new THREE.Points(geo, pointsMaterial(false));
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 4;
+  }
+
+  setScale(s: number): void {
+    (this.points.material as THREE.ShaderMaterial).uniforms.uScale!.value = s;
+  }
+
+  /** `cx, cy` is the middle of the view (3D), `half` its half width in world units. */
+  update(dt: number, wind: number, cx: number, cy: number, half: number): void {
+    this.time += dt;
+    const W = half * 2.4 + 400;
+    const H = half * 1.6 + 400;
+    const D = 640;
+    const fall = this.kind === 'snow' ? 55 : this.kind === 'sand' ? 4 : 8;
+    const side = this.kind === 'snow' ? 10 + wind * 6 : this.kind === 'sand' ? 70 + wind * 26 : 12 + wind * 8;
+    const out = this.points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = out.array as Float32Array;
+    for (let i = 0; i < this.count; i += 1) {
+      const s = this.seed[i]!;
+      const j = i * 3;
+      // Positions are stored as 0..1 fractions of the box, so the box can move and resize freely.
+      this.pos[j] = (this.pos[j]! + ((side * (0.7 + s * 0.6)) / W) * dt + 1) % 1;
+      this.pos[j + 1] = (this.pos[j + 1]! - ((fall * (0.6 + s * 0.8)) / H) * dt + 1) % 1;
+      const sway = this.kind === 'snow' ? Math.sin(this.time * 1.3 + s * 40) * 8 : 0;
+      arr[j] = cx + (this.pos[j]! - 0.5) * W + sway;
+      arr[j + 1] = cy + (this.pos[j + 1]! - 0.5) * H;
+      arr[j + 2] = -600 + this.pos[j + 2]! * D; // never closer to the camera than the front edge
+    }
+    out.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.points.geometry.dispose();
+    (this.points.material as THREE.Material).dispose();
+  }
+}

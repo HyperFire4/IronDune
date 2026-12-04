@@ -1,8 +1,29 @@
 import { getServerUrl } from '../network/config';
 import { updateSettings, useSettings } from '../state/settings';
 import { Button } from './Button';
-import { Toggle } from './controls';
+import { Segmented, Toggle } from './controls';
 import { Dialog } from './Dialog';
+
+/** Low / High graphics. Used in the main Settings and in the match menu. */
+export function GraphicsField() {
+  const s = useSettings();
+  return (
+    <div className="field">
+      <span>Graphics</span>
+      <Segmented
+        label="Graphics quality"
+        value={s.graphics}
+        options={[
+          { value: 'auto', label: 'Auto' },
+          { value: 'high', label: 'High' },
+          { value: 'low', label: 'Low' },
+        ]}
+        onChange={(v) => updateSettings({ graphics: v })}
+      />
+      <span className="hint">High has real shadows, glow and more detail. Low runs smoother on older phones. Auto picks for you.</span>
+    </div>
+  );
+}
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const s = useSettings();
@@ -12,6 +33,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         <span>Master volume (sound arrives in a later phase)</span>
         <input type="range" min={0} max={1} step={0.05} value={s.volume} onChange={(e) => updateSettings({ volume: Number(e.target.value) })} />
       </label>
+      <GraphicsField />
       <div className="field">
         <Toggle label="Reduce motion" checked={s.reduceMotion} onChange={(v) => updateSettings({ reduceMotion: v })} />
       </div>

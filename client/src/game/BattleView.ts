@@ -1,0 +1,382 @@
+import * as THREE from 'three';
+import { WORLD, walkY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { AimOverlay } from '../entities/AimOverlay';
+import { Effects } from '../entities/effects';
+import { Labels } from '../entities/Labels';
+import { ShellView } from '../entities/ShellView';
+import { TankView } from '../entities/TankView';
+import { aimControl } from '../network/aimControl';
+import { matchStore, type CameraCommand } from '../network/matchStore';
+import { Clouds } from '../render/sky';
+import { FOV, Stage } from '../render/Stage';
+import { getSettings } from '../state/settings';
+import { makeBackdrop } from '../terrain/Backdrop';
+import { Ground } from '../terrain/Ground';
+import { MAP_ART, type MapArt } from '../terrain/mapArt';
+import { makeProps } from '../terrain/props';
+import { Weather } from '../terrain/weather';
+import { BattleInput } from './BattleInput';
+import { CameraRig } from './CameraRig';
+import type { Quality } from './quality';
+
+const TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
+
+/**
+ * The battlefield in 3D. It draws what the server's snapshots say (via matchStore) and moves the
+ * camera; it never decides anything about the game.
+ */
+export class BattleView {
+  private readonly stage: Stage;
+  private readonly art: MapArt;
+  private readonly match: MatchInit;
+  private readonly ground: Ground;
+  private readonly effects: Effects;
+  private readonly clouds: Clouds;
+  private readonly weather: Weather;
+  private readonly aim: AimOverlay;
+  private readonly labels: Labels;
+  private readonly rig: CameraRig;
+  private readonly input: BattleInput;
+  private readonly views = new Map<string, TankView>();
+  private readonly shells = new Map<number, ShellView>();
+  private readonly observer: ResizeObserver;
+  private readonly calm: boolean;
+  private readonly tmp = new THREE.Vector3();
+  private readonly buf = new THREE.Vector2();
+  private readonly projV = new THREE.Vector3();
+  private raf = 0;
+  private lastTime = 0;
+  private clock = 0;
+  private lastTurn = -1;
+  private primed = false;
+  private lastBlast = 0;
+  private focus: { x: number; y: number; until: number } | null = null;
+  private overHandled = false;
+  private winners: string[] = [];
+  private timers: { at: number; fn: () => void }[] = [];
+  private readonly emitClock = new Map<string, number>();
+  private readonly wreckedAt = new Map<string, number>();
+  private width = 1;
+  private height = 1;
+
+  /** Frame-rate watch for Auto graphics: [frames, seconds] since the battlefield settled. */
+  private perf = { frames: 0, time: 0, done: false };
+
+  constructor(private readonly host: HTMLElement, private readonly quality: Quality, private readonly onSlow?: () => void) {
+    this.match = matchStore.getInit()!;
+    this.art = MAP_ART[this.match.mapId];
+    this.calm = getSettings().reduceMotion || (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+    this.stage = new Stage(host, quality, this.art);
+    const scene = this.stage.scene;
+
+    this.ground = new Ground(this.match, this.art, quality);
+    matchStore.takeDirty(); // the first build already has every crater so far
+    scene.add(this.ground.group);
+    scene.add(makeBackdrop(this.ground, this.art, quality));
+    scene.add(makeProps(this.ground, this.art, quality));
+    this.clouds = new Clouds(this.art, quality.clouds, 1800);
+    scene.add(this.clouds.group);
+    this.weather = new Weather(this.art, quality.weather);
+    scene.add(this.weather.points);
+    this.effects = new Effects(this.ground, this.match.terrain, this.art, quality);
+    scene.add(this.effects.group);
+
+    this.aim = new AimOverlay(host);
+    this.labels = new Labels(host);
+    this.rig = new CameraRig(this.stage.camera, 1, 1);
+    this.input = new BattleInput(this.stage.canvas, (f) => this.rig.zoomBy(f), () => this.selfFacing());
+
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(host);
+    this.resize();
+    this.rig.zoom = this.rig.zoomTarget = this.rig.defaultZoom();
+    const state = matchStore.getState();
+    const cur = state?.tanks.find((t) => t.id === state.currentId);
+    this.rig.snap(cur?.x ?? 1800, cur?.y ?? 560);
+    matchStore.onCamera((cmd) => this.onCamera(cmd));
+  }
+
+  /** Compile shaders and draw once before the loading text goes away. */
+  async warmUp(): Promise<void> {
+    this.frame(performance.now());
+    try {
+      await this.stage.renderer.compileAsync(this.stage.scene, this.stage.camera);
+    } catch {
+      /* older browsers: compiled on first draw instead */
+    }
+  }
+
+  start(): void {
+    const loop = (t: number) => {
+      this.raf = requestAnimationFrame(loop);
+      this.frame(t);
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  private resize(): void {
+    const w = this.host.clientWidth || 800;
+    const h = this.host.clientHeight || 600;
+    this.width = w;
+    this.height = h;
+    this.stage.resize(w, h);
+    this.aim.resize(w, h);
+    this.rig.resize(w, h);
+  }
+
+  private onCamera(cmd: CameraCommand): void {
+    if (cmd.type === 'follow') this.rig.zoomTarget = this.rig.defaultZoom();
+    else this.rig.zoomBy(cmd.factor);
+  }
+
+  private selfFacing(): 1 | -1 {
+    const s = matchStore.getState();
+    return s?.tanks.find((t) => t.id === matchStore.getSelf())?.facing ?? 1;
+  }
+
+  /** Screen pixels of a 3D point, or null if it is behind the camera. */
+  private project = (x: number, y: number, z: number): { x: number; y: number } | null => {
+    const v = this.projV.set(x, y, z).project(this.stage.camera);
+    if (v.z > 1) return null;
+    return { x: (v.x + 1) * 0.5 * this.width, y: (1 - v.y) * 0.5 * this.height };
+  };
+
+  private later(ms: number, fn: () => void): void {
+    this.timers.push({ at: this.clock + ms / 1000, fn });
+  }
+
+  // ------------------------------------------------------------------ frame
+
+  private frame(now: number): void {
+    const dt = this.lastTime ? Math.min(0.1, (now - this.lastTime) / 1000) : 1 / 60;
+    this.lastTime = now;
+    this.clock += dt;
+    this.watchSpeed(now);
+    const time = now;
+    const state = matchStore.getState();
+
+    if (this.timers.length) {
+      const due = this.timers.filter((t) => t.at <= this.clock);
+      this.timers = this.timers.filter((t) => t.at > this.clock);
+      due.forEach((t) => t.fn());
+    }
+
+    if (state) {
+      if (!this.primed) this.prime(state);
+      if (state.turn !== this.lastTurn) {
+        this.lastTurn = state.turn;
+        this.focus = null;
+        this.input.newTurn();
+      }
+      this.input.update(dt);
+      const dirty = matchStore.takeDirty();
+      if (dirty) this.ground.update(dirty);
+      this.updateTanks(state, dt, time);
+      this.syncShells(state, dt, time);
+      this.playBlasts(state);
+      this.playVictory(state);
+      const target = this.cameraTarget(state);
+      if (target) this.rig.follow(target.x, target.y, target.speed, dt);
+    }
+
+    this.rig.update(dt);
+    const c = this.rig.center;
+    this.stage.focus(c.x, c.y, this.rig.halfWidth, this.rig.distance);
+    const scale = (this.stage.renderer.getDrawingBufferSize(this.buf).y || this.height) / (2 * TAN);
+    this.effects.setScale(scale);
+    this.weather.setScale(scale);
+    this.effects.update(dt);
+    this.clouds.update(dt, state?.wind ?? 0);
+    this.weather.update(dt, state?.wind ?? 0, c.x, c.y, this.rig.halfWidth);
+    this.stage.render();
+
+    if (state) {
+      const selfId = matchStore.getSelf();
+      const draft = aimControl.getDraft();
+      this.aim.update({
+        dt,
+        time,
+        view: selfId ? this.views.get(selfId) : undefined,
+        draft,
+        dragging: this.input.dragging,
+        wind: state.wind,
+        terrain: this.match.terrain,
+        project: (x, y) => this.project(x, -y, 0) ?? { x: -9999, y: -9999 },
+        width: this.width,
+        height: this.height,
+      });
+      this.labels.update(state.tanks, this.views, state.currentId, this.project, dt);
+    }
+  }
+
+  /**
+   * On Auto + High, if the game runs under about 30 frames a second for a while, ask to be
+   * rebuilt on Low. Measured after a few seconds, so loading hiccups do not count.
+   */
+  private watchSpeed(now: number): void {
+    if (this.perf.done || !this.quality.auto || this.quality.level !== 'high' || !this.onSlow) return;
+    if (this.clock < 4) return;
+    if (document.hidden) return;
+    this.perf.frames += 1;
+    if (this.perf.time === 0) this.perf.time = now;
+    const span = (now - this.perf.time) / 1000;
+    if (span < 6) return;
+    this.perf.done = true;
+    if (this.perf.frames / span < 30) this.onSlow();
+  }
+
+  /** The first snapshot we see may already hold old blasts and shells (joining mid-match). Do not replay them. */
+  private prime(state: MatchSnapshot): void {
+    this.primed = true;
+    this.lastBlast = state.blasts.reduce((m, b) => Math.max(m, b.id), 0);
+  }
+
+  private updateTanks(state: MatchSnapshot, dt: number, time: number): void {
+    const selfId = matchStore.getSelf();
+    const draft = aimControl.getDraft();
+    for (const t of state.tanks) {
+      let v = this.views.get(t.id);
+      if (!v) {
+        v = new TankView(t, this.match.terrain, this.quality.shadows);
+        this.views.set(t.id, v);
+        this.stage.scene.add(v.root);
+      }
+      v.update(t, dt, time, t.id === selfId && draft ? draft.angle : undefined, matchStore.getStateAge());
+      const last = this.emitClock.get(t.id) ?? 0;
+      if (t.moving && t.alive && time - last > 70) {
+        this.emitClock.set(t.id, time);
+        this.effects.dust(v.dustPoint(this.tmp, 1), -t.facing);
+        this.effects.dust(v.dustPoint(this.tmp, -1), -t.facing);
+        this.effects.exhaust(v.exhaustPoint(this.tmp), -t.facing);
+      }
+      if (!t.alive) {
+        if (!this.wreckedAt.has(t.id)) this.wreckedAt.set(t.id, this.clock);
+        const age = this.clock - this.wreckedAt.get(t.id)!;
+        if (time - last > (age < 6 ? 90 : 240)) {
+          this.emitClock.set(t.id, time);
+          this.effects.wreck(v.smokePoint(this.tmp), age < 6);
+        }
+      }
+    }
+  }
+
+  private syncShells(state: MatchSnapshot, dt: number, time: number): void {
+    const age = matchStore.getStateAge();
+    const live = new Set<number>();
+    for (const s of state.shells) {
+      live.add(s.id);
+      let v = this.shells.get(s.id);
+      if (!v) {
+        v = new ShellView(s, this.match.terrain, this.effects, this.quality.shadows);
+        this.shells.set(s.id, v);
+        this.stage.scene.add(v.group);
+        const gun = this.views.get(s.owner);
+        if (gun) {
+          gun.kick();
+          const m = gun.muzzle();
+          this.effects.muzzleFlash(m.x, m.y, gun.aimDeg);
+          if (s.owner === matchStore.getSelf() && !this.calm) this.rig.shake(0.18);
+        }
+      }
+      v.update(s, age, state.wind, dt, time);
+    }
+    for (const [id, v] of this.shells) {
+      if (live.has(id)) continue;
+      v.dispose();
+      this.shells.delete(id);
+    }
+  }
+
+  private playBlasts(state: MatchSnapshot): void {
+    const selfId = matchStore.getSelf();
+    for (const b of state.blasts) {
+      if (b.id <= this.lastBlast) continue;
+      this.lastBlast = Math.max(this.lastBlast, b.id);
+      const killed = b.hits.some((h) => h.killed);
+      if (b.ammo === 'airstrike') {
+        this.effects.flare(b.x);
+        this.labels.popup(b.x, -b.y + 50, 'INCOMING', '#ff8a73', 20);
+      } else {
+        this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0, b.ammo);
+        if (!this.calm) {
+          const near = Math.max(0, 1 - Math.hypot(b.x - this.rig.x, b.y - this.rig.y) / (b.radius * 6));
+          if (near > 0.05) this.rig.shake(0.2 + 0.55 * near * Math.min(2, b.radius / 76));
+        }
+      }
+      this.focus = { x: b.x, y: b.y, until: this.clock + (killed ? 2.3 : 1.7) };
+      for (const h of b.hits) {
+        const v = this.views.get(h.id);
+        if (!v) continue;
+        v.hit(h.damage);
+        // Bigger hits get bigger numbers, so you can read how hard something landed at a glance.
+        const size = Math.round(Math.min(44, 22 + h.damage * 0.3));
+        this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, h.killed ? '#ff6a4d' : '#ffb06b', size);
+        if (h.killed) this.labels.popup(v.x, -v.y + 118, 'DESTROYED', '#efe3c6', 18);
+        if (h.id === selfId && !this.calm) {
+          this.labels.hurt();
+          this.rig.shake(0.45 + Math.min(0.4, h.damage / 100));
+        }
+      }
+    }
+  }
+
+  /**
+   * The match has ended. Give the winner their moment: the camera goes to them, they get a crown
+   * and a burst of confetti. A draw just lingers on the last explosion.
+   */
+  private playVictory(state: MatchSnapshot): void {
+    if (!state.result || this.overHandled) return;
+    this.overHandled = true;
+    const winner = state.result.winnerId
+      ? [state.result.winnerId]
+      : state.tanks.filter((t) => t.team !== null && t.team === state.result!.winnerTeam && t.alive).map((t) => t.id);
+    this.winners = winner;
+    const views = winner.flatMap((id) => (this.views.get(id) ? [this.views.get(id)!] : []));
+    for (const v of views) v.winner = true;
+    if (views[0]) {
+      this.focus = null;
+      this.later(1500, () => views.forEach((v) => this.effects.confetti(v.x, v.y - 30)));
+    } else if (this.focus) {
+      this.focus.until = this.clock + 60;
+    }
+  }
+
+  /** What the camera should look at, and how eagerly. */
+  private cameraTarget(state: MatchSnapshot): { x: number; y: number; speed: number } | null {
+    // Several shells in the air (trident, cluster, airstrike): watch the middle of the group.
+    const flying = state.shells.flatMap((s) => (this.shells.has(s.id) ? [this.shells.get(s.id)!] : []));
+    if (flying.length) {
+      const x = flying.reduce((a, v) => a + v.x, 0) / flying.length;
+      const top = Math.min(...flying.map((v) => v.y));
+      // Keep the ground under the shells in the picture too: high lobs pull the camera back.
+      const ground = walkY(this.match.terrain, Math.min(WORLD.width, Math.max(0, x)));
+      const span = ground - top;
+      this.rig.autoZoom = span > 300 ? this.rig.fitHeight(span + 120) : null;
+      return { x, y: span > 300 ? (top + ground) / 2 + 40 : (top + ground * 0.25) / 1.25, speed: 6 };
+    }
+    this.rig.autoZoom = null;
+    if (this.focus && this.clock < this.focus.until) return { x: this.focus.x, y: this.focus.y, speed: 4 };
+    if (state.result) {
+      const w = this.winners.length ? this.views.get(this.winners[0]!) : undefined;
+      if (w) return { x: w.x, y: w.y, speed: 2.4 };
+    }
+    const cur = state.currentId ? this.views.get(state.currentId) : undefined;
+    return cur ? { x: cur.x, y: cur.y, speed: 3.2 } : null;
+  }
+
+  destroy(): void {
+    cancelAnimationFrame(this.raf);
+    matchStore.onCamera(null);
+    this.observer.disconnect();
+    this.input.dispose();
+    for (const v of this.views.values()) v.dispose();
+    for (const s of this.shells.values()) s.dispose();
+    this.effects.dispose();
+    this.clouds.dispose();
+    this.weather.dispose();
+    this.ground.dispose();
+    this.aim.dispose();
+    this.labels.dispose();
+    this.stage.dispose();
+  }
+}

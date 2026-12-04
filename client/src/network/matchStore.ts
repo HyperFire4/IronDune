@@ -7,8 +7,8 @@ export type CameraCommand = { type: 'zoom'; factor: number } | { type: 'follow' 
 type Listener = () => void;
 
 /**
- * Where live match data lands. The network layer writes to it; the Phaser scene reads it every
- * frame, and React reads it for the HUD. Phaser never talks to React directly, and neither knows
+ * Where live match data lands. The network layer writes to it; the 3D battle view reads it every
+ * frame, and React reads it for the HUD. The battle view never talks to React directly, and neither knows
  * about sockets. Keeping this seam small is what lets offline and online matches share all rendering.
  */
 class MatchStore {

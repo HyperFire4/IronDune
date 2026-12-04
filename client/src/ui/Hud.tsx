@@ -7,6 +7,7 @@ import { useSession } from '../state/session';
 import { AmmoPicker } from './AmmoPicker';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
+import { GraphicsField } from './InfoDialogs';
 import { KillFeed } from './KillFeed';
 import { Results } from './Results';
 
@@ -208,6 +209,7 @@ export function Hud() {
 
       {menu && (
         <Dialog title="Match menu" onClose={() => setMenu(false)}>
+          <GraphicsField />
           <p className="plate__sub">Leaving ends your part in this match.</p>
           <div className="dialog__actions" style={{ justifyContent: 'flex-start' }}>
             <Button variant="ghost" onClick={() => setMenu(false)}>Keep playing</Button>

@@ -28,9 +28,9 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
       // A deep valley in the middle and a rise near each end.
       return (x) =>
         470 +
-        200 * Math.exp(-(((x - C) / 380) ** 2)) -
-        60 * Math.exp(-(((x - C * 0.3) / 220) ** 2)) -
-        60 * Math.exp(-(((x - C * 1.7) / 220) ** 2)) +
+        200 * Math.exp(-(((x - C) / (380 * (C / 1200))) ** 2)) -
+        60 * Math.exp(-(((x - C * 0.3) / 260) ** 2)) -
+        60 * Math.exp(-(((x - C * 1.7) / 260) ** 2)) +
         16 * Math.sin((x * TAU) / 260 + 1) +
         7 * Math.sin((x * TAU) / 110);
     case 'canyon':

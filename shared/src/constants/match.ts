@@ -1,10 +1,9 @@
-/** Playable world, in world units. The camera may show extra scenery beyond the left/right edges. */
 /**
  * Playable world, in world units. The camera may show extra scenery beyond the left/right edges.
- * Phase 6 widened it from 1600 to 2400 (maps felt small). The terrain canvas is width + 2 x margin
- * pixels wide; keep that under 4096 or older phones cannot hold it as one texture.
+ * Phase 6 widened it from 1600 to 2400, Phase 7 (the 3D remake) to 3600.
+ * Server and client must agree on it, so deploy both after changing it.
  */
-export const WORLD = { width: 2400, height: 900, margin: 400 } as const;
+export const WORLD = { width: 3600, height: 900, margin: 400 } as const;
 
 export const MATCH = {
   maxHp: 100,
@@ -48,8 +47,8 @@ export const AIM = {
 /** The standard shell. Everything here is in world units and seconds. */
 export const SHELL = {
   gravity: 520,
-  /** Muzzle speed at 100 power. Raised with the wider maps (was 880) so full power still crosses the map. */
-  maxSpeed: 1100,
+  /** Muzzle speed at 100 power. Raised with each wider map (880, then 1100) so full power still crosses the map. */
+  maxSpeed: 1360,
   /** Sideways acceleration per point of wind. */
   windAccel: 5,
   /** Fixed physics step. Server, client preview and bot all use it. */

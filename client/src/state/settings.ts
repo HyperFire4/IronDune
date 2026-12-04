@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_PLAYER_NAME } from '@irondune/shared';
 
+/** Graphics quality. Auto picks Low on small or slower phones and High everywhere else. */
+export type GraphicsQuality = 'auto' | 'high' | 'low';
+
 export interface UserSettings {
   callsign: string;
+  graphics: GraphicsQuality;
   volume: number; // 0..1, used from the audio phase onward
   reduceMotion: boolean;
   /** Empty string = use the build-time / default server address. */
@@ -13,6 +17,7 @@ const KEY = 'irondune.settings.v1';
 
 const defaults = (): UserSettings => ({
   callsign: '',
+  graphics: 'auto',
   volume: 0.7,
   reduceMotion:
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,

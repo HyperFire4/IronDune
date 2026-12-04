@@ -52,11 +52,13 @@ shared/   Pure TypeScript used by BOTH sides: types, constants, protocol, game r
           RoomManager, Match (the authoritative battle: terrain, movement, fuel, turns, aiming, shells, damage),
           BotBrain + shot planner, ballistics, TurnQueue. Has the tests.
 server/   Thin Node + Socket.IO wrapper around RoomManager. Validates all input.
-client/   React UI (menu, lobby, HUD) and the Phaser battlefield (loaded only when a match starts).
-  src/scenes/    BattleScene: camera, input, per-frame drawing
-  src/terrain/   2.5D terrain painter, parallax scenery, per-map art palettes
-  src/entities/  Tank art (generated shaded textures) and TankView
-  src/network/   Transport (online/offline) and matchStore, the seam between network, HUD and Phaser
+client/   React UI (menu, lobby, HUD) and the 3D battlefield (Three.js, loaded only when a match starts).
+  src/game/      BattleView (the per-frame loop), CameraRig, BattleInput, Low/High quality presets
+  src/render/    Stage (renderer, lights, shadows, glow), sky and clouds, shared geometry helpers
+  src/terrain/   3D ground with craters and cut face, far backdrop, props, weather, per-map art (mapArt.ts)
+  src/entities/  Tanks (tankDesign.ts = tank looks as data, TankModel builds them), shells, explosions,
+                 particles, debris, aim overlay, name/health labels
+  src/network/   Transport (online/offline) and matchStore, the seam between network, HUD and battlefield
 docs/     DEPLOYMENT.md
 ```
 
@@ -71,12 +73,13 @@ The server is authoritative, and all authoritative logic lives in `shared/` with
 ## Roadmap
 1. Foundation, menu, rooms (done)
 2. Lobby polish and ready system (largely done early)
-3. Battlefield, tank movement, camera (done, 2.5D look)
+3. Battlefield, tank movement, camera (done)
 4. Turns, aiming, projectiles, standard shell, **bot AI** (done)
 5. Results screen, damage feedback polish, victory flow, rematch (done)
 6. Special ammo, bigger maps, smoother controls, fairer bot (done)
-7. Spectators in-match, reconnection, edge cases
-8. Polish, audio, deploy
+7. Full 3D graphics remake, bigger maps, Low/High graphics setting (done)
+8. Spectators in-match, reconnection, edge cases
+9. Polish, audio, deploy
 
 See `docs/DEPLOYMENT.md` to put it online for free.
 

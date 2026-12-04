@@ -1,48 +1,87 @@
-import Phaser from 'phaser';
+import * as THREE from 'three';
 import { AMMO, SHELL, WORLD, stepShell, walkY, type ShellState } from '@irondune/shared';
+import { softDotTexture } from '../render/textures';
+import type { Effects } from './effects';
 
-const DEPTH = 23;
+let shellGeo: THREE.BufferGeometry | null = null;
+let glowTex: THREE.Texture | null = null;
+
+/** A shell: a lathed body with a pointed nose and a band, pointing along +x. */
+function geometry(): THREE.BufferGeometry {
+  if (shellGeo) return shellGeo;
+  const pts: THREE.Vector2[] = [];
+  const L = 22;
+  const R = 4.2;
+  pts.push(new THREE.Vector2(0, 0));
+  pts.push(new THREE.Vector2(R * 0.85, 0));
+  pts.push(new THREE.Vector2(R, 1.5));
+  pts.push(new THREE.Vector2(R, L * 0.55));
+  for (let i = 1; i <= 8; i += 1) {
+    const t = i / 8;
+    pts.push(new THREE.Vector2(R * Math.cos((t * Math.PI) / 2) ** 0.8, L * 0.55 + L * 0.45 * Math.sin((t * Math.PI) / 2)));
+  }
+  const g = new THREE.LatheGeometry(pts, 14);
+  // Lathe builds along +y; lay it along +x, centred.
+  g.rotateZ(-Math.PI / 2);
+  g.translate(-L * 0.5, 0, 0);
+  shellGeo = g;
+  return g;
+}
 
 /**
  * One shell in the air. Between snapshots it is flown forward with the same physics the server
- * uses, so it moves smoothly at any network rate. A shadow slides along the ground below it:
- * the further the shell is above the ground, the smaller and fainter the shadow, which is what
- * sells the depth.
+ * uses, so it moves smoothly at any network rate. It glows, trails smoke (or fire), and casts a
+ * real shadow on High.
  */
 export class ShellView {
   x: number;
   y: number;
-  private angle = 0;
-  private readonly sprite: Phaser.GameObjects.Image;
-  private readonly glow: Phaser.GameObjects.Image;
-  private readonly shadow: Phaser.GameObjects.Image;
-  private readonly trail: Phaser.GameObjects.Particles.ParticleEmitter;
+  readonly group = new THREE.Group();
+  private readonly mesh: THREE.Mesh;
+  private readonly glow: THREE.Sprite;
+  private readonly mat: THREE.MeshStandardMaterial;
+  private readonly fiery: boolean;
+  private readonly size: number;
+  private readonly tint: THREE.Color;
+  private trailClock = 0;
+  private readonly from = new THREE.Vector3();
 
-  constructor(private readonly scene: Phaser.Scene, s: ShellState, private readonly terrain: number[]) {
+  constructor(s: ShellState, private readonly terrain: number[], private readonly effects: Effects, shadows: boolean) {
     this.x = s.x;
     this.y = s.y;
-    this.shadow = scene.add.image(s.x, 0, 'tank-shadow').setDepth(13).setAlpha(0.4);
-    // Each ammo has its own size and glow colour (AMMO[...].look), so you can tell them apart in the air.
     const look = AMMO[s.ammo]?.look ?? AMMO.standard.look;
-    this.glow = scene.add.image(s.x, s.y, 'fx-soft').setDepth(DEPTH - 1).setBlendMode(Phaser.BlendModes.ADD)
-      .setTint(look.tint).setScale(0.55 * look.size).setAlpha(0.75);
-    this.sprite = scene.add.image(s.x, s.y, 'shell').setDepth(DEPTH).setDisplaySize(24 * look.size, 9 * look.size);
-    if (s.ammo !== 'standard') this.sprite.setTint(look.tint);
-    this.trail = scene.add
-      .particles(0, 0, 'fx-soft', {
-        lifespan: 620,
-        frequency: 22,
-        speed: 0,
-        scale: { start: 0.34 * look.size, end: 0.05 },
-        alpha: { start: 0.5, end: 0 },
-        tint: s.ammo === 'ember' || s.ammo === 'firestorm' ? 0xff8a3b : 0xd9cfb8,
-        follow: this.sprite,
-      } as Phaser.Types.GameObjects.Particles.ParticleEmitterConfig)
-      .setDepth(DEPTH - 2);
+    this.size = look.size;
+    this.tint = new THREE.Color(look.tint);
+    this.fiery = s.ammo === 'ember' || s.ammo === 'firestorm';
+    const special = s.ammo !== 'standard';
+    this.mat = new THREE.MeshStandardMaterial({
+      color: special ? this.tint.clone().lerp(new THREE.Color('#ffffff'), 0.2) : new THREE.Color('#c8a04e'),
+      metalness: 0.75,
+      roughness: 0.3,
+      emissive: special ? this.tint : new THREE.Color('#ff9a40'),
+      emissiveIntensity: special ? 0.9 : 0.25,
+    });
+    this.mesh = new THREE.Mesh(geometry(), this.mat);
+    this.mesh.scale.setScalar(0.8 * look.size);
+    this.mesh.castShadow = shadows;
+    glowTex ??= softDotTexture();
+    this.glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex,
+      color: this.tint.clone().multiplyScalar(special ? 2.2 : 1.6),
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.85,
+      fog: false,
+    }));
+    this.glow.scale.setScalar(46 * look.size);
+    this.group.add(this.mesh, this.glow);
+    this.group.position.set(s.x, -s.y, 0);
+    this.from.copy(this.group.position);
   }
 
   /** `ageMs` is how long ago the snapshot arrived. */
-  update(s: ShellState, ageMs: number, wind: number, dt: number): void {
+  update(s: ShellState, ageMs: number, wind: number, dt: number, time: number): void {
     const p = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     let left = Math.min(ageMs, 200) / 1000;
     while (left > 1e-4) {
@@ -58,22 +97,35 @@ export class ShellView {
     const k = Math.min(1, dt * 26);
     this.x += (p.x - this.x) * k;
     this.y += (p.y - this.y) * k;
-    this.angle = Math.atan2(p.vy, p.vx);
-    this.sprite.setPosition(this.x, this.y).setRotation(this.angle);
-    this.glow.setPosition(this.x, this.y);
+    this.group.position.set(this.x, -this.y, 0);
+    this.mesh.rotation.z = Math.atan2(-p.vy, p.vx);
+    this.mesh.rotation.x += dt * 9; // a little spin
+    this.glow.material.opacity = 0.7 + Math.sin(time * 0.03) * 0.15;
 
-    const gx = Math.min(WORLD.width, Math.max(0, this.x));
-    const ground = walkY(this.terrain, gx);
-    const alt = Math.max(0, ground - this.y);
-    const size = Math.max(0.25, 1 - alt / 800);
-    this.shadow.setPosition(this.x, ground + 2).setDisplaySize(46 * size, 8 * size).setAlpha(0.45 * size);
+    // Trail: a puff every few units travelled.
+    this.trailClock += dt;
+    const pos = this.group.position;
+    const dist = pos.distanceTo(this.from);
+    if (dist > 7 || this.trailClock > 0.05) {
+      const n = Math.min(6, Math.max(1, Math.floor(dist / 7)));
+      for (let i = 0; i < n; i += 1) {
+        const t = (i + 1) / n;
+        this.effects.trail(
+          this.from.x + (pos.x - this.from.x) * t,
+          this.from.y + (pos.y - this.from.y) * t,
+          this.size,
+          this.fiery,
+          this.tint,
+        );
+      }
+      this.from.copy(pos);
+      this.trailClock = 0;
+    }
   }
 
-  destroy(): void {
-    this.sprite.destroy();
-    this.glow.destroy();
-    this.shadow.destroy();
-    this.trail.stop();
-    this.scene.time.delayedCall(700, () => this.trail.destroy());
+  dispose(): void {
+    this.group.removeFromParent();
+    this.mat.dispose();
+    this.glow.material.dispose();
   }
 }

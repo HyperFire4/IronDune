@@ -7,4 +7,6 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   server: { port: 5173 },
+  // The 3D engine is one big chunk, loaded only when a match starts.
+  build: { chunkSizeWarningLimit: 900 },
 });
