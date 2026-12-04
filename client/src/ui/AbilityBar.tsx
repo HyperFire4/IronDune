@@ -11,6 +11,7 @@ function AbilityIcon({ id }: { id: AbilityId }) {
     missile: 'M4 20l4-4M14 4l6 0 0 6-9 9-6-6zM15 9h0',
     repair: 'M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3l9-9a4 4 0 0 0-2-2zM8 4l2 2',
     wall: 'M3 20h18M4 20v-5h6v5M10 20v-9h6v9M16 20v-6h4v6',
+    mine: 'M4 17h16M6 17a6 4 0 0 1 12 0M12 10V7M9 8l-1-2M15 8l1-2',
   };
   return (
     <svg viewBox="0 0 24 24" className="ab__icon" aria-hidden="true"><path d={paths[id]} /></svg>
@@ -30,7 +31,7 @@ export function AbilityBar({ me, enabled }: { me: TankState; enabled: boolean })
         const spec = ABILITIES[id];
         const armed = me.armed === id;
         const active = armed || (id === 'shield' && me.shield);
-        const blocked = !enabled || left <= 0 || me.bonus || (spec.arms && !!me.armed) || (id === 'shield' && me.shield) || (id === 'repair' && me.hp >= me.maxHp);
+        const blocked = !enabled || left <= 0 || me.bonus || (spec.arms && (!!me.armed || me.retreat)) || (id === 'shield' && me.shield) || (id === 'repair' && me.hp >= me.maxHp);
         return (
           <button
             key={id}

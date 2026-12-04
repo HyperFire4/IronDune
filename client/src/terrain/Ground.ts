@@ -89,7 +89,8 @@ export class Ground {
       let sum = 0;
       let k = 0;
       for (let d = -320; d <= 320; d += 32) {
-        sum += this.profile(x + d);
+        // The jungle ravines stay narrow cuts: blurring them in sank the land beside them into furrows.
+        sum += init.mapId === 'temple' ? base(x + d) : this.profile(x + d);
         k += 1;
       }
       this.blur[c] = sum / k;
@@ -235,6 +236,19 @@ export class Ground {
         return H * Math.pow(n.ridged(x / 2000 + 13, z / 1700, 5), 1.8) * 1.6 + (n.fbm(x / 260, z / 260, 2) + 0.5) * 40;
       case 'islands':
         return 0;
+      case 'coast': {
+        // Beach and low grassy dunes, then the land drops into the sea; rocky islands further out.
+        const shore = smoothstep(1500, 2800, -z);
+        const roll = (n.fbm(x / 600, z / 600, 3) + 0.5) * 0.35;
+        const isle = smoothstep(0.16, 0.4, n.noise(x / 1300 + 5, z / 1100 + 2)) * (0.75 + (n.fbm(x / 300, z / 300, 2) + 0.5) * 0.5) * 1.7;
+        return H * (roll * (1 - shore) + isle * shore) - 560 * shore;
+      }
+      case 'jungle': {
+        // Rolling jungle hills, and steep rounded limestone towers (karsts) in the distance.
+        const roll = (n.fbm(x / 700 + 3, z / 700, 3) + 0.5) * 0.45;
+        const tower = smoothstep(0.08, 0.3, n.noise(x / 760 + 7, z / 640 + 1));
+        return H * (roll + tower * tower * 1.5 * smoothstep(2600, 6000, -z));
+      }
     }
   }
 

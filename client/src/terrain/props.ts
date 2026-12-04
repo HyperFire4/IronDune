@@ -200,6 +200,48 @@ function build(kind: PropKind, art: MapArt): THREE.BufferGeometry {
         part(new THREE.BoxGeometry(40, 4, 2), wood, { y: 12, x: -4, rz: -0.2 }),
       ]);
     }
+    case 'crate': {
+      const wood = '#8a6a44';
+      return merged([
+        part(new THREE.BoxGeometry(22, 22, 22), wood, { y: 11, ry: 0.3 }),
+        part(new THREE.BoxGeometry(23, 3, 23), '#6a4f30', { y: 6, ry: 0.3 }),
+        part(new THREE.BoxGeometry(23, 3, 23), '#6a4f30', { y: 17, ry: 0.3 }),
+        part(new THREE.BoxGeometry(16, 16, 16), '#9a7a50', { x: 16, y: 8, ry: -0.2 }),
+      ]);
+    }
+    case 'cross': {
+      const stone = '#7d7d86';
+      return merged([
+        part(new THREE.BoxGeometry(5, 40, 5), stone, { y: 20, rz: 0.1 }),
+        part(new THREE.BoxGeometry(22, 5, 5), stone, { x: 2.5, y: 28, rz: 0.1 }),
+        part(new THREE.BoxGeometry(16, 3, 10), '#3f5038', { y: 1.5 }),
+      ]);
+    }
+    case 'pumpkin': {
+      const bits: Part[] = [];
+      for (let k = 0; k < 5; k += 1) bits.push(part(new THREE.SphereGeometry(7, 8, 6), k % 2 ? '#e8762a' : '#d4621e', { x: Math.cos(k * 1.26) * 4, y: 7, z: Math.sin(k * 1.26) * 4, sy: 0.8 }));
+      bits.push(part(new THREE.CylinderGeometry(1.2, 1.6, 5, 5), '#4a5a2a', { y: 15 }));
+      return merged(bits);
+    }
+    case 'bigleaf': {
+      // Elephant-ear plants: big drooping leaves on long stalks.
+      const bits: Part[] = [];
+      for (let k = 0; k < 7; k += 1) {
+        const a = (k / 7) * Math.PI * 2 + k * 0.3;
+        const h = 26 + (k % 3) * 12;
+        bits.push(part(new THREE.CylinderGeometry(0.8, 1.2, h, 4), '#4f7a2c', { x: Math.cos(a) * 6, y: h / 2, z: Math.sin(a) * 6, rz: Math.cos(a) * 0.35, rx: -Math.sin(a) * 0.35 }));
+        bits.push(part(new THREE.SphereGeometry(16, 6, 4), k % 2 ? '#2f7a34' : '#3d8f3a', { x: Math.cos(a) * 18, y: h + 2, z: Math.sin(a) * 18, sy: 0.12, sz: 0.6, ry: -a, rz: -0.4 }));
+      }
+      return merged(bits);
+    }
+    case 'haybale': {
+      const bale = new THREE.CylinderGeometry(14, 14, 20, 12);
+      return merged([
+        part(bale, '#b0924a', { y: 12, rx: Math.PI / 2 }),
+        part(new THREE.CylinderGeometry(14.4, 14.4, 2, 12), '#b8923e', { y: 14, z: 4, rx: Math.PI / 2 }),
+        part(new THREE.CylinderGeometry(14.4, 14.4, 2, 12), '#b8923e', { y: 14, z: -4, rx: Math.PI / 2 }),
+      ]);
+    }
     case 'deadtree': {
       const wood = '#7d6b5b';
       return merged([
@@ -218,6 +260,7 @@ const SMALL: Record<PropKind, boolean> = {
   bush: true, flowers: true, roundtree: false, moonrock: true, dish: false, tire: true, barrel: true, scrapcar: false,
   basalt: true, charred: false,
   palm: false, tombstone: true, fern: true, jungletree: false, grass: true, fence: true,
+  crate: true, cross: true, pumpkin: true, bigleaf: true, haybale: true,
 };
 
 function shadeColor(hex: string, k: number): THREE.Color {

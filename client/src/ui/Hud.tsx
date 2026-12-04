@@ -122,16 +122,19 @@ export function Hud() {
   const mine = byId.get(playerId);
   const myTurn = current?.id === playerId;
   const canAct = myTurn && mine?.alive === true && state.phase === 'aiming';
+  /** Hit and run: the Scout may drive and use abilities, but not shoot. */
+  const canShoot = canAct && !mine?.retreat;
   const shown = mine ?? current;
   const color = (t?: TankState) => (t ? PLAYER_COLORS[t.colorIndex % PLAYER_COLORS.length] : undefined);
   const storm = room.settings.mapId === 'storm';
   const hazardWord = storm ? 'Lightning!' : 'Eruption!';
-  const turnText = state.phase === 'over' ? 'Match over' : state.eruption ? hazardWord : !current ? 'No one left to play' : myTurn ? (mine?.bonus ? 'Bonus shot!' : 'Your turn') : `${current.name}'s turn`;
+  const turnText = state.phase === 'over' ? 'Match over' : state.eruption ? hazardWord : !current ? 'No one left to play' : myTurn ? (mine?.bonus ? 'Bonus shot!' : mine?.retreat ? 'Hit and run!' : 'Your turn') : `${current.name}'s turn`;
   const flying = state.shells[0];
   const steering = !!playerId && state.shells.some((s) => s.owner === playerId && s.steer);
   const sub = state.eruption
     ? storm ? 'The storm strikes' : 'Lava bombs incoming'
     : current?.bonus && state.phase === 'aiming' ? 'Double shot: fire again'
+    : current?.retreat && state.phase === 'aiming' ? (myTurn ? 'Drive to safety, or drop a mine' : 'Running for cover')
     : state.phase === 'flight' ? `${flying ? AMMO[flying.ammo].name : 'Shell'} away` : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
   const mapInfo = MAPS[room.settings.mapId];
   const isHost = room.hostId === playerId;
@@ -193,13 +196,13 @@ export function Hud() {
           <button type="button" aria-label="Zoom out" onClick={() => matchStore.camera({ type: 'zoom', factor: 0.8 })}>−</button>
           <button type="button" aria-label="Zoom in" onClick={() => matchStore.camera({ type: 'zoom', factor: 1.25 })}>+</button>
         </div>
-        {mine?.alive && <Button className="endturn" disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
-        {canAct && <AimReadout />}
+        {mine?.alive && <Button className="endturn" disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>{mine.retreat ? 'Done' : 'End turn'}</Button>}
+        {canShoot && <AimReadout />}
         {mine?.alive && <AbilityBar me={mine} enabled={canAct} />}
         {mine?.alive && (
           <div className="hud__fireRow">
-            <AmmoPicker me={mine} enabled={canAct} />
-            {canAct && (
+            <AmmoPicker me={mine} enabled={canShoot} />
+            {canShoot && (
               <Button
                 variant="primary"
                 className="fire"
@@ -227,7 +230,7 @@ export function Hud() {
       {kind === 'local' && mine && <Coach state={state} selfId={playerId} active={canAct} />}
       <p className="hud__hint">
         {canAct
-          ? 'Drag to aim: up / down = angle, forward / back = power · Shift = fine · 1–7 ammo · F / G abilities · Space fires · A / D drive · Enter ends turn'
+          ? 'Drag to aim: up / down = angle, forward / back = power · Shift = fine · 1–9 ammo · F / G abilities · Space fires · A / D drive · Enter ends turn'
           : spectating ? 'Watching live · the camera follows the action · scroll to zoom' : 'The camera follows the action · scroll to zoom'}
       </p>
 

@@ -12,7 +12,7 @@ import { isVoid, layoutFor, type Structure } from '../gameRules/mapLayout';
 import { TurnQueue } from '../gameRules/turns';
 import { generateTerrain, mapWind, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
 import type {
-  BlastEvent, BlastHit, Crater, MatchInit, MatchPhase, MatchResult, MatchSnapshot, PlayerStats, RoomSettings, ShellState,
+  BlastEvent, BlastHit, Crater, MatchInit, MatchPhase, MatchResult, MatchSnapshot, MineState, PlayerStats, RoomSettings, ShellState,
   TankState, TeamId,
 } from '../types';
 
@@ -87,6 +87,9 @@ export class Match {
   private erupting = false;
   /** Whose bonus shot (Double) comes once the current shot has landed. */
   private bonusFor: string | null = null;
+  /** Scout mines on the ground. */
+  private mines: MineState[] = [];
+  private nextMineId = 1;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -111,8 +114,9 @@ export class Match {
       maxHp: MATCH.maxHp,
     };
     const stockScale = settings.ammoPreset === 'abundant' ? 2 : 1;
-    const stock = (): Partial<Record<AmmoId, number>> =>
-      Object.fromEntries(Object.entries(AMMO_STOCK).map(([k, n]) => [k, (n ?? 0) * stockScale]));
+    // Everyone gets the normal specials; some classes (Artillery) carry extra shells of their own.
+    const stock = (extra: Partial<Record<AmmoId, number>> = {}): Partial<Record<AmmoId, number>> =>
+      Object.fromEntries(Object.entries({ ...AMMO_STOCK, ...extra }).map(([k, n]) => [k, (n ?? 0) * stockScale]));
     const xs = spawnPositions(this.terrain, players.map((p) => p.team), settings.mode, settings.mapId);
     players.forEach((p, i) => {
       this.stats.set(p.id, { id: p.id, shots: 0, hits: 0, damage: 0, taken: 0, kills: 0, selfDamage: 0 });
@@ -139,11 +143,12 @@ export class Match {
         shield: false,
         armed: null,
         bonus: false,
+        retreat: false,
         alive: true,
         moving: false,
         aim: facing === 1 ? AIM.startAngle : 180 - AIM.startAngle,
         power: AIM.startPower,
-        stock: stock(),
+        stock: stock(cls.stock),
         move: 0,
       });
     });
@@ -184,7 +189,7 @@ export class Match {
   fire(playerId: string, ammo: AmmoId = 'standard'): boolean {
     if (!isPlayerAmmo(ammo)) return false;
     const t = this.activeTank(playerId);
-    if (!t) return false;
+    if (!t || t.retreat) return false;
     if (ammo !== 'standard') {
       if ((t.stock[ammo] ?? 0) <= 0) return false;
       t.stock[ammo] = (t.stock[ammo] ?? 0) - 1;
@@ -226,13 +231,14 @@ export class Match {
 
   /**
    * Uses one of the current player's class abilities. Shield, dash, repair and wall happen at
-   * once; double, laser and missile arm this turn's shot. Not during a bonus shot.
+   * once; double, laser and missile arm this turn's shot. Not during a bonus shot. While a Scout
+   * runs after its shot it can still dash and lay mines.
    */
   useAbility(playerId: string, ability: AbilityId): boolean {
     const t = this.activeTank(playerId);
     if (!t || t.bonus || (t.abilities[ability] ?? 0) <= 0) return false;
     const spec = ABILITIES[ability];
-    if (spec.arms && t.armed) return false; // one armed ability per shot
+    if (spec.arms && (t.armed || t.retreat)) return false; // one armed ability per shot, and no shot while running
     switch (ability) {
       case 'shield':
         if (t.shield) return false;
@@ -246,6 +252,9 @@ export class Match {
         break;
       case 'wall':
         break;
+      case 'mine':
+        if (!this.layMine(t)) return false;
+        break;
       default:
         t.armed = ability;
     }
@@ -258,7 +267,8 @@ export class Match {
       t.hp += heal;
     }
     if (ability === 'wall') crater = this.raiseWall(t);
-    if (!spec.arms) {
+    if (ability === 'dash' && this.checkMines()) this.afterMine();
+    if (!spec.arms && ability !== 'mine') {
       const ev: KeptBlast = {
         id: this.nextBlastId++,
         x: Math.round(t.x * 10) / 10,
@@ -331,10 +341,14 @@ export class Match {
           const lava = this.rules.lava;
           if (lava) this.lavaY = Math.max(lava.topY, (this.lavaY ?? lava.startY) - lava.rise);
         }
+        // Knockback or a crater may have rolled a tank onto a mine.
+        this.checkMines();
         if (!this.checkOver()) {
           const bonus = this.bonusFor ? this.tanks.get(this.bonusFor) : undefined;
           this.bonusFor = null;
+          const runner = this.shooter ? this.tanks.get(this.shooter) : undefined;
           if (bonus?.alive && !this.erupting) this.bonusShot(bonus);
+          else if (runner && this.canRetreat(runner)) this.retreatStage(runner);
           else this.advance();
         }
       }
@@ -380,6 +394,7 @@ export class Match {
       lava: this.lavaY,
       eruption: this.erupting,
       structures: [...this.structureHp],
+      mines: this.mines.map((m) => ({ ...m })),
       result: this.result,
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
@@ -408,6 +423,10 @@ export class Match {
       cur.moving = false;
       if (cur.move !== 0 && cur.fuel > 0) this.drive(cur, dt);
       if (cur.moving || was) changed = true;
+      if (cur.moving && this.checkMines()) {
+        this.afterMine();
+        return true;
+      }
     }
     if (this.timeLeft !== null && cur) {
       const before = Math.ceil(this.timeLeft);
@@ -761,6 +780,7 @@ export class Match {
       t.armed = null;
       t.bonus = false;
     }
+    for (const o of this.tanks.values()) o.retreat = false;
     this.bonusFor = null;
     this.wind = this.settings.wind ? mapWind(this.init.mapId, this.random) : 0;
     this.timeLeft = next && this.settings.turnSeconds > 0 ? this.settings.turnSeconds : null;
@@ -854,6 +874,63 @@ export class Match {
     t.fuel = 0;
     t.move = 0;
     this.timeLeft = this.settings.turnSeconds > 0 ? ABILITY.bonusSeconds : null;
+  }
+
+  /** Hit and run: the Scout may drive off after its shot, if it is alive, has fuel and nothing else is going on. */
+  private canRetreat(t: Tank): boolean {
+    return t.alive && !t.retreat && !this.erupting && classOf(t).hitAndRun === true && t.fuel >= ABILITY.retreatMinFuel;
+  }
+
+  /** The Scout gets a few seconds, always timed, to drive away with the fuel it has left. */
+  private retreatStage(t: Tank): void {
+    this.stage = 'aiming';
+    this.shells = [];
+    this.currentId = t.id;
+    this.turn += 1;
+    t.retreat = true;
+    t.armed = null;
+    t.move = 0;
+    this.timeLeft = ABILITY.retreatSeconds;
+  }
+
+  /** Scout mine: dropped where the tank stands. Not on top of another mine, and not over a gap. */
+  private layMine(t: Tank): boolean {
+    const x = Math.round(t.x * 10) / 10;
+    if (this.mines.some((m) => Math.abs(m.x - x) < ABILITY.mineTrigger * 1.5)) return false;
+    if (isVoid(this.terrain[Math.round(x)]!)) return false;
+    this.mines.push({ id: this.nextMineId++, x, owner: t.id });
+    return true;
+  }
+
+  /**
+   * Sets off every mine an enemy tank is sitting on. Mines over a gap fall away.
+   * Returns true when one went off.
+   */
+  private checkMines(): boolean {
+    let boom = false;
+    for (const m of [...this.mines]) {
+      if (!this.mines.includes(m)) continue;
+      if (isVoid(this.terrain[Math.round(m.x)]!)) {
+        this.mines = this.mines.filter((o) => o !== m);
+        continue;
+      }
+      const owner = this.tanks.get(m.owner);
+      const victim = [...this.tanks.values()].find(
+        (t) => t.alive && t.id !== m.owner && (t.team === null || t.team !== owner?.team) && Math.abs(t.x - m.x) < ABILITY.mineTrigger,
+      );
+      if (!victim) continue;
+      this.mines = this.mines.filter((o) => o !== m);
+      this.explode(m.x, walkY(this.terrain, m.x) - 4, m.owner, 'mine');
+      boom = true;
+    }
+    return boom;
+  }
+
+  /** A mine went off during someone's turn: the match may be over, or the driver may be gone. */
+  private afterMine(): void {
+    if (this.checkOver()) return;
+    const cur = this.currentId ? this.tanks.get(this.currentId) : undefined;
+    if (!cur?.alive) this.advance();
   }
 
   /** Scout dash: a quick run forward, stopping at walls, edges, other tanks and lava. Free of fuel. */

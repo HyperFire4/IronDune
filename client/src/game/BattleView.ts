@@ -17,6 +17,7 @@ import { Ground } from '../terrain/Ground';
 import { Lava } from '../terrain/lava';
 import { Scenery } from '../terrain/scenery';
 import { Structures } from '../terrain/structures';
+import { Mines } from '../entities/MineView';
 import { MAP_ART, type MapArt } from '../terrain/mapArt';
 import { makeProps } from '../terrain/props';
 import { Weather } from '../terrain/weather';
@@ -66,6 +67,8 @@ export class BattleView {
   private readonly showcase: boolean;
   private readonly views = new Map<string, TankView>();
   private readonly shells = new Map<number, ShellView>();
+  private readonly mines: Mines;
+  private primedMines = false;
   private readonly observer: ResizeObserver;
   private readonly calm: boolean;
   private readonly tmp = new THREE.Vector3();
@@ -129,6 +132,8 @@ export class BattleView {
     scene.add(this.weather.points);
     this.effects = new Effects(this.ground, this.match.terrain, this.art, quality);
     scene.add(this.effects.group);
+    this.mines = new Mines(this.match.terrain);
+    scene.add(this.mines.group);
 
     this.flashEl = document.createElement('div');
     this.flashEl.className = 'screen-flash';
@@ -270,6 +275,7 @@ export class BattleView {
       if (dirty) this.ground.update(dirty);
       this.updateTanks(state, dt, time);
       this.syncShells(state, dt, time);
+      this.syncMines(state);
       this.playBlasts(state);
       this.playMap(state, dt);
       this.playVictory(state);
@@ -284,6 +290,7 @@ export class BattleView {
     this.effects.setScale(scale);
     this.weather.setScale(scale);
     this.effects.update(dt);
+    this.mines.update(dt);
     this.clouds.update(dt, state?.wind ?? 0);
     this.scenery.update(dt);
     this.weather.update(dt, state?.wind ?? 0, c.x, c.y, this.rig.halfWidth);
@@ -291,8 +298,9 @@ export class BattleView {
 
     if (state) {
       const selfId = this.store.getSelf();
-      const draft = this.showcase ? null : aimControl.getDraft();
       const me = selfId ? state.tanks.find((t) => t.id === selfId) : undefined;
+      // No aiming line while a Scout runs after its shot: it cannot fire.
+      const draft = this.showcase || me?.retreat ? null : aimControl.getDraft();
       this.aim?.update({
         range: classOf(me).range,
         laser: me?.armed === 'laser',
@@ -437,6 +445,27 @@ export class BattleView {
       v.dispose();
       this.shells.delete(id);
       this.shellVy.delete(id);
+    }
+  }
+
+  /** Mines appear when a Scout drops one, and vanish when they go off. */
+  private syncMines(state: MatchSnapshot): void {
+    const selfId = this.store.getSelf();
+    const me = selfId ? state.tanks.find((t) => t.id === selfId) : undefined;
+    const friendly = (owner: string) => {
+      if (!me || owner === me.id) return true;
+      const o = state.tanks.find((t) => t.id === owner);
+      return me.team !== null && o?.team === me.team;
+    };
+    const fresh = this.mines.sync(state.mines ?? [], friendly);
+    if (!this.primedMines) {
+      this.primedMines = true;
+      return;
+    }
+    for (const m of fresh) {
+      const y = surfaceY(this.match.terrain, m.x);
+      if (friendly(m.owner)) this.labels.popup(m.x, -y + 50, 'MINE SET', '#ff8a7a', 18);
+      if (this.sound) sfx.select();
     }
   }
 
@@ -619,6 +648,7 @@ export class BattleView {
     this.input?.dispose();
     for (const v of this.views.values()) v.dispose();
     for (const s of this.shells.values()) s.dispose();
+    this.mines.dispose();
     this.effects.dispose();
     this.clouds.dispose();
     this.weather.dispose();

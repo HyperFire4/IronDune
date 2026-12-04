@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import { AMMO, PLAYER_AMMO, type AmmoId, type TankState } from '@irondune/shared';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { AMMO, AMMO_STOCK, PLAYER_AMMO, type AmmoId, type TankState } from '@irondune/shared';
 import { aimControl, useSelectedAmmo } from '../network/aimControl';
 import { AmmoIcon } from './ammoIcons';
 
 const count = (t: TankState | undefined, id: AmmoId) => (id === 'standard' ? Infinity : t?.stock?.[id] ?? 0);
 const label = (n: number) => (n === Infinity ? '∞' : String(n));
+/** Everyone's shells always show (greyed out when used up). Class-only shells show only for that class. */
+const shown = (t: TankState | undefined, id: AmmoId) => id === 'standard' || id in AMMO_STOCK || t?.stock?.[id] !== undefined;
 
 /**
- * The ammo button next to Fire, and the tray it opens. Desktop players can also press 1 to 7.
+ * The ammo button next to Fire, and the tray it opens. Desktop players can also press the number keys.
  * Your pick stays selected between turns until it runs out, then it goes back to the standard shell.
  */
 export function AmmoPicker({ me, enabled }: { me: TankState | undefined; enabled: boolean }) {
@@ -23,8 +25,14 @@ export function AmmoPicker({ me, enabled }: { me: TankState | undefined; enabled
       {open && (
         <>
           <button type="button" className="ammo__scrim" aria-label="Close ammo" onClick={() => setOpen(false)} />
-          <div className="ammo__tray plate" role="listbox" aria-label="Choose ammo">
-            {PLAYER_AMMO.map((id, i) => {
+          <div
+            className="ammo__tray plate"
+            role="listbox"
+            aria-label="Choose ammo"
+            style={{ '--cols': PLAYER_AMMO.filter((id) => shown(me, id)).length } as CSSProperties}
+          >
+            {PLAYER_AMMO.filter((id) => shown(me, id)).map((id) => {
+              const i = PLAYER_AMMO.indexOf(id);
               const n = count(me, id);
               return (
                 <button

@@ -9,6 +9,7 @@ import { canvasTexture, softDotTexture } from '../render/textures';
 import { GORGE_Y, type Ground } from './Ground';
 import type { Landmark, MapArt } from './mapArt';
 import { buildLandmark11, isLandmark11 } from './landmarks11';
+import { buildLandmark11b, isLandmark11b } from './landmarks11b';
 
 const CX = WORLD.width / 2;
 const C = (hex: string) => new THREE.Color(hex);
@@ -56,7 +57,8 @@ export class Scenery {
       const haze = 0.45 + k * 0.18;
       const col = C(a.backdrop.far).lerp(C(a.haze), haze);
       if (a.backdrop.style === 'craters') col.lerp(C('#3a3f4c'), 0.3);
-      const h = (a.backdrop.style === 'dunes' ? 900 : a.backdrop.style === 'peaks' ? 3800 : a.backdrop.style === 'volcanic' ? 3000 : 1800) * (1 - k * 0.15);
+      const tall: Partial<Record<string, number>> = { dunes: 900, peaks: 3800, volcanic: 3000, jungle: 2600, coast: 2600 };
+      const h = (tall[a.backdrop.style] ?? 1800) * (1 - k * 0.15);
       const pts: number[] = [];
       const n = 160;
       const x0 = -60000;
@@ -66,6 +68,14 @@ export class Scenery {
         const x = x0 + ((x1 - x0) * i) / n;
         let y: number;
         switch (a.backdrop.style) {
+          case 'coast':
+            // Open sea to the horizon, broken by the odd far island (the rest sinks under the water).
+            y = Math.max(0, this.noise.fbm(x / 5000 + k * 4, k * 2.3, 3) - 0.08) * h;
+            break;
+          case 'jungle':
+            // Far ranges of steep, rounded limestone hills.
+            y = Math.pow(Math.max(0, this.noise.fbm(x / 3800 + k * 3, k * 1.3, 3) + 0.5), 1.4) * h;
+            break;
           case 'peaks':
           case 'volcanic':
             y = Math.pow(this.noise.ridged(x / 9000 + k * 3, k * 1.7, 4), 1.6) * h;
@@ -154,6 +164,10 @@ export class Scenery {
     const rnd = mulberry32(kind.length * 991 + 7);
     if (isLandmark11(kind)) {
       buildLandmark11(kind, this, this.art, hi);
+      return;
+    }
+    if (isLandmark11b(kind)) {
+      buildLandmark11b(kind, this, this.art, hi);
       return;
     }
     switch (kind) {

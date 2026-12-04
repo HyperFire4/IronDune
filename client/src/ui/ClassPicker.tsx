@@ -1,4 +1,4 @@
-import { ABILITIES, TANK_CLASSES, TANK_CLASS_IDS, type AbilityId, type TankClassId } from '@irondune/shared';
+import { ABILITIES, AMMO, TANK_CLASSES, TANK_CLASS_IDS, type AbilityId, type AmmoId, type TankClassId } from '@irondune/shared';
 import { TankBadge } from './TankBadge';
 
 function Bars({ label, n }: { label: string; n: number }) {
@@ -14,6 +14,8 @@ function Bars({ label, n }: { label: string; n: number }) {
 export function abilityLine(cls: TankClassId): string {
   return (Object.entries(TANK_CLASSES[cls].abilities) as [AbilityId, number][])
     .map(([a, n]) => `${ABILITIES[a].name} ×${n}`)
+    .concat(Object.entries(TANK_CLASSES[cls].stock ?? {}).map(([a, n]) => `${AMMO[a as AmmoId].name} ×${n}`))
+    .concat(TANK_CLASSES[cls].hitAndRun ? ['Hit and run'] : [])
     .join(' · ');
 }
 

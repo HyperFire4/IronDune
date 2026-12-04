@@ -75,6 +75,58 @@ describe('tank classes', () => {
     expect(m.useAbility(id, 'double')).toBe(false);
   });
 
+  it('scout gets a timed run after its shot, and cannot fire in it', () => {
+    const m = new Match(players('scout', 'scout'), settings(), seeded(13));
+    const id = m.current!;
+    expect(m.fire(id)).toBe(true);
+    for (let i = 0; i < 2000 && m.phase !== 'aiming'; i += 1) m.tick(1 / 30);
+    const s = m.peek();
+    expect(s.currentId).toBe(id);
+    expect(s.tanks.find((t) => t.id === id)!.retreat).toBe(true);
+    expect(s.timeLeft).toBe(ABILITY.retreatSeconds);
+    expect(m.fire(id)).toBe(false);
+    for (let i = 0; i < 30 * (ABILITY.retreatSeconds + 1); i += 1) m.tick(1 / 30);
+    expect(m.current).not.toBe(id);
+    expect(m.peek().tanks.every((t) => !t.retreat)).toBe(true);
+  });
+
+  it('a mine blows up under an enemy that drives onto it', () => {
+    const m = new Match(players('scout', 'heavy'), settings(), seeded(15));
+    const sc = m.peek().tanks.find((t) => t.cls === 'scout')!;
+    // Play turns until it is the scout's, then lay a mine and hand over.
+    if (m.current !== sc.id) m.endTurn(m.current!);
+    expect(m.useAbility(sc.id, 'mine')).toBe(true);
+    expect(m.useAbility(sc.id, 'mine')).toBe(false); // not on top of the first one
+    expect(m.peek().mines).toHaveLength(1);
+    const mine = m.peek().mines[0]!;
+    m.endTurn(sc.id);
+    const foe = m.current!;
+    // Spawns are far apart: put the enemy just beside the mine for the test.
+    const tanks = (m as unknown as { tanks: Map<string, { x: number }> }).tanks;
+    tanks.get(sc.id)!.x = mine.x + 600; // the scout drove off
+    tanks.get(foe)!.x = mine.x + 70;
+    const start = m.peek().tanks.find((t) => t.id === foe)!;
+    const hpBefore = start.hp;
+    // Drive the enemy toward the mine until it goes off or the fuel runs out.
+    m.setMove(foe, mine.x < start.x ? -1 : 1);
+    for (let i = 0; i < 30 * 20 && m.peek().mines.length > 0 && m.current === foe; i += 1) m.tick(1 / 30);
+    expect(m.peek().mines).toHaveLength(0);
+    expect(m.peek().tanks.find((t) => t.id === foe)!.hp).toBeLessThan(hpBefore);
+    expect(m.peek().blasts.some((b) => b.ammo === 'mine')).toBe(true);
+  });
+
+  it('artillery carries its own shells, nobody else does', () => {
+    const m = new Match(players('artillery', 'heavy'), settings(), seeded(17));
+    const art = m.peek().tanks.find((t) => t.cls === 'artillery')!;
+    const hv = m.peek().tanks.find((t) => t.cls === 'heavy')!;
+    expect(art.stock.barrage).toBe(2);
+    expect(art.stock.buster).toBe(2);
+    expect(hv.stock.barrage ?? 0).toBe(0);
+    if (m.current !== art.id) m.endTurn(m.current!);
+    expect(m.fire(art.id, 'barrage')).toBe(true);
+    expect(m.peek().shells).toHaveLength(5);
+  });
+
   it('a guided missile can be steered once', () => {
     const m = new Match(players('rocket', 'rocket'), settings(), seeded(11));
     const id = m.current!;

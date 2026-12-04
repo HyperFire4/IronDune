@@ -10,11 +10,17 @@ export type AmmoId =
   | 'firestorm'
   | 'airstrike'
   | 'nuke'
+  // Phase 11.1: Artillery only
+  | 'barrage'
+  | 'buster'
   // pieces, never picked directly
   | 'prong'
   | 'bomblet'
   | 'ember'
   | 'airbomb'
+  | 'shrap'
+  // Scout mines, set off by enemies driving over them
+  | 'mine'
   // hazards, fired by the map itself
   | 'lavabomb'
   | 'bolt'
@@ -115,6 +121,31 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     crater: { radius: 290, depth: 150 },
     look: { size: 1.6, tint: 0xfff07a },
   },
+  barrage: {
+    id: 'barrage', name: 'Barrage', blurb: 'Artillery only. Five shells in a wide spread.', selectable: true,
+    damage: 17, coreRadius: 20, blastRadius: 54,
+    crater: { radius: 56, depth: 26 },
+    look: { size: 0.8, tint: 0xffa24b },
+    behaviour: { volley: { count: 5, spread: 6, child: 'shrap' } },
+  },
+  buster: {
+    id: 'buster', name: 'Bunker Buster', blurb: 'Artillery only. Hits hard and blows a huge hole.', selectable: true,
+    damage: 52, coreRadius: 30, blastRadius: 84,
+    crater: { radius: 135, depth: 66 },
+    look: { size: 1.35, tint: 0xb07aff },
+  },
+  shrap: {
+    id: 'shrap', name: 'Barrage', blurb: '', selectable: false,
+    damage: 17, coreRadius: 20, blastRadius: 54,
+    crater: { radius: 56, depth: 26 },
+    look: { size: 0.8, tint: 0xffa24b },
+  },
+  mine: {
+    id: 'mine', name: 'Mine', blurb: '', selectable: false,
+    damage: 32, coreRadius: 22, blastRadius: 58,
+    crater: { radius: 52, depth: 24 },
+    look: { size: 0.6, tint: 0xff3b3b },
+  },
   prong: {
     id: 'prong', name: 'Trident', blurb: '', selectable: false,
     damage: 20, coreRadius: 22, blastRadius: 60,
@@ -196,7 +227,7 @@ export const ABILITY_EVENTS: readonly AmmoId[] = ['wall', 'repair', 'shield', 'd
 export const AMMO_IDS = Object.keys(AMMO) as AmmoId[];
 
 /** What players can pick, in picker order. */
-export const PLAYER_AMMO: readonly AmmoId[] = ['standard', 'trident', 'cluster', 'bouncer', 'firestorm', 'airstrike', 'nuke'];
+export const PLAYER_AMMO: readonly AmmoId[] = ['standard', 'trident', 'cluster', 'bouncer', 'firestorm', 'airstrike', 'nuke', 'barrage', 'buster'];
 
 export const isPlayerAmmo = (v: unknown): v is AmmoId =>
   typeof v === 'string' && (PLAYER_AMMO as readonly string[]).includes(v);

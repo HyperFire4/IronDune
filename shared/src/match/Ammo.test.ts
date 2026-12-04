@@ -59,7 +59,7 @@ describe('special ammo', () => {
     if (m.phase !== 'over') expect(m.fire(id, 'nuke')).toBe(false);
   });
 
-  it.each(PLAYER_AMMO.filter((a) => a !== 'standard'))('%s flies, does its thing, and the turn passes on', (ammo) => {
+  it.each(PLAYER_AMMO.filter((a) => a in AMMO_STOCK))('%s flies, does its thing, and the turn passes on', (ammo) => {
     const m = new Match([P('a'), P('b')], cfg({ mapId: 'desert' }), seeded(3));
     const first = m.current;
     const { snaps, ok } = fireAndWatch(m, ammo);

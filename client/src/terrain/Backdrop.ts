@@ -72,7 +72,7 @@ export function makeBackdrop(ground: Ground, art: MapArt, quality: Quality): THR
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    flatShading: art.backdrop.style !== 'dunes',
+    flatShading: art.backdrop.style !== 'dunes' && art.backdrop.style !== 'jungle',
     roughness: 1,
     metalness: 0,
   });

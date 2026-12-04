@@ -1,19 +1,25 @@
 import type { MapId } from '@irondune/shared';
 
 /** How the far scenery is shaped. */
-export type BackdropStyle = 'dunes' | 'peaks' | 'mesas' | 'islands' | 'craters' | 'city' | 'volcanic';
+export type BackdropStyle = 'dunes' | 'peaks' | 'mesas' | 'islands' | 'craters' | 'city' | 'volcanic' | 'coast' | 'jungle';
 /** Which 3D props are scattered around. */
 export type PropKind =
   | 'cactus' | 'shrub' | 'rock' | 'pine' | 'snowrock' | 'hoodoo' | 'boulder' | 'deadtree'
   | 'bush' | 'roundtree' | 'flowers' | 'moonrock' | 'dish' | 'tire' | 'barrel' | 'scrapcar' | 'basalt' | 'charred'
-  | 'palm' | 'tombstone' | 'fern' | 'jungletree' | 'grass' | 'fence';
+  | 'palm' | 'tombstone' | 'fern' | 'jungletree' | 'grass' | 'fence'
+  | 'crate' | 'cross' | 'pumpkin' | 'bigleaf' | 'haybale';
 /** Big set pieces far behind the battlefield that give each map its character (see scenery.ts). */
 export type Landmark =
   | 'arch' | 'ruins' | 'farDunes' | 'observatory' | 'frozenFalls' | 'farPeaks' | 'spires' | 'river' | 'farMesas'
   | 'skyIslands' | 'cloudSea' | 'earth' | 'moonBase' | 'farCraters' | 'skyline' | 'crane' | 'smokestacks'
   | 'farVolcano' | 'ashPlume' | 'lavaGlow'
   // Phase 11
-  | 'sea' | 'galleon' | 'lighthouse' | 'church' | 'bigMoon' | 'ziggurat' | 'canopy' | 'ravineWater' | 'stormClouds' | 'windmill' | 'barn';
+  | 'sea' | 'galleon' | 'lighthouse' | 'church' | 'bigMoon' | 'ziggurat' | 'canopy' | 'ravineWater' | 'stormClouds' | 'windmill' | 'barn'
+  // Phase 11b: fuller backgrounds
+  | 'seaStacks' | 'harbor' | 'gulls' | 'sailboats'
+  | 'deadForest' | 'graveRows' | 'manor' | 'graveFog' | 'bats' | 'lanterns'
+  | 'jungleWall' | 'karstMist' | 'waterfall' | 'jungleRuins' | 'parrots'
+  | 'pylons' | 'tornado' | 'treeLine' | 'farmstead';
 
 /**
  * The look of one map. Colours are sRGB hex. Everything here is presentation only:
@@ -231,10 +237,10 @@ export const MAP_ART: Record<MapId, MapArt> = {
     ground: { flat: '#e0c48a', slope: '#c9a86e', crest: '#efd9a4', far: '#d3b981', scorch: '#3a2c1c', detail: 'ripple', roughness: 0.95 },
     strata: ['#cfae72', '#b8955c', '#a07f4e', '#8a6c44', '#755a3a', '#5e4830'],
     deep: '#3a2c1e',
-    backdrop: { style: 'dunes', near: '#b89a62', far: '#6f9a6a', height: 420 },
-    props: [{ kind: 'palm', weight: 5 }, { kind: 'rock', weight: 2 }, { kind: 'barrel', weight: 2 }, { kind: 'shrub', weight: 2 }],
+    backdrop: { style: 'coast', near: '#cdb07a', far: '#7c9a72', cap: '#5f8f4a', height: 420 },
+    props: [{ kind: 'palm', weight: 5 }, { kind: 'rock', weight: 2 }, { kind: 'barrel', weight: 2 }, { kind: 'shrub', weight: 2 }, { kind: 'crate', weight: 2 }, { kind: 'grass', weight: 3 }],
     weather: 'none',
-    landmarks: ['sea', 'galleon', 'lighthouse'],
+    landmarks: ['sea', 'galleon', 'lighthouse', 'seaStacks', 'harbor', 'sailboats', 'gulls'],
     clouds: { color: '#ffffff', opacity: 0.75 },
     dust: '#e5cfa0',
     rock: '#8a7a64',
@@ -252,9 +258,9 @@ export const MAP_ART: Record<MapId, MapArt> = {
     strata: ['#4a4038', '#3a322c', '#544a40', '#2e2824', '#463c34', '#221e1a'],
     deep: '#141210',
     backdrop: { style: 'dunes', near: '#20263a', far: '#323a58', height: 700 },
-    props: [{ kind: 'tombstone', weight: 6 }, { kind: 'deadtree', weight: 3 }, { kind: 'fence', weight: 2 }, { kind: 'rock', weight: 1 }],
+    props: [{ kind: 'tombstone', weight: 6 }, { kind: 'cross', weight: 4 }, { kind: 'deadtree', weight: 3 }, { kind: 'fence', weight: 2 }, { kind: 'pumpkin', weight: 2 }, { kind: 'rock', weight: 1 }],
     weather: 'motes',
-    landmarks: ['bigMoon', 'church'],
+    landmarks: ['bigMoon', 'church', 'manor', 'deadForest', 'graveRows', 'lanterns', 'graveFog', 'bats'],
     clouds: { color: '#3a4060', opacity: 0.55 },
     dust: '#6a6a60',
     rock: '#55525a',
@@ -268,13 +274,13 @@ export const MAP_ART: Record<MapId, MapArt> = {
       skyFill: '#9cc7a8', groundFill: '#4a5a2a', fillIntensity: 1.0,
       exposure: 1.0,
     },
-    ground: { flat: '#5d7a3a', slope: '#6b5a40', crest: '#729048', far: '#4f6a34', scorch: '#1d1a12', detail: 'pebble', roughness: 0.95 },
-    strata: ['#7a6a4a', '#8a8466', '#6a5a3e', '#8f8a6a', '#5a4c34', '#433a28'],
-    deep: '#221d14',
-    backdrop: { style: 'dunes', near: '#2f5a34', far: '#4f7a5a', height: 1100 },
-    props: [{ kind: 'jungletree', weight: 4 }, { kind: 'fern', weight: 5 }, { kind: 'bush', weight: 3 }, { kind: 'boulder', weight: 1 }],
+    ground: { flat: '#3f6328', slope: '#4f4a2e', crest: '#4d7530', far: '#2f5226', scorch: '#1d1a12', detail: 'pebble', roughness: 0.95 },
+    strata: ['#5a4a32', '#6a6448', '#4a3e2a', '#6f6a4a', '#3e3424', '#2e2618'],
+    deep: '#1a160e',
+    backdrop: { style: 'jungle', near: '#24502a', far: '#3f6e52', cap: '#3a7a3c', height: 700 },
+    props: [{ kind: 'bigleaf', weight: 6 }, { kind: 'fern', weight: 6 }, { kind: 'jungletree', weight: 5 }, { kind: 'palm', weight: 2 }, { kind: 'bush', weight: 3 }, { kind: 'boulder', weight: 1 }],
     weather: 'motes',
-    landmarks: ['ziggurat', 'canopy', 'ravineWater'],
+    landmarks: ['karstMist', 'ziggurat', 'jungleWall', 'waterfall', 'jungleRuins', 'parrots'],
     clouds: { color: '#f4f8f0', opacity: 0.6 },
     dust: '#a0946c',
     rock: '#7a7458',
@@ -292,9 +298,9 @@ export const MAP_ART: Record<MapId, MapArt> = {
     strata: ['#5a4a38', '#4a3c2e', '#64523e', '#3c3026', '#544436', '#2a221c'],
     deep: '#18140f',
     backdrop: { style: 'dunes', near: '#46583a', far: '#5a6676', height: 520 },
-    props: [{ kind: 'grass', weight: 6 }, { kind: 'fence', weight: 3 }, { kind: 'roundtree', weight: 2 }, { kind: 'rock', weight: 1 }],
+    props: [{ kind: 'grass', weight: 6 }, { kind: 'fence', weight: 3 }, { kind: 'roundtree', weight: 2 }, { kind: 'haybale', weight: 2 }, { kind: 'rock', weight: 1 }],
     weather: 'rain',
-    landmarks: ['stormClouds', 'windmill', 'barn'],
+    landmarks: ['stormClouds', 'tornado', 'windmill', 'barn', 'farmstead', 'treeLine', 'pylons'],
     clouds: { color: '#5a6272', opacity: 0.85 },
     dust: '#7a7a6a',
     rock: '#5d5a52',

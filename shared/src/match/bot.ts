@@ -6,7 +6,7 @@ import type { BotSkill, MatchSnapshot, TankState } from '../types';
 import { dangerRadius, planShot, type ShotPlan } from './aiming';
 import type { Match } from './Match';
 
-type Stage = 'think' | 'drive' | 'aim' | 'ready' | 'done';
+type Stage = 'think' | 'drive' | 'aim' | 'ready' | 'run' | 'done';
 
 const ANGLE_RATE = 70; // degrees per second, so the barrel visibly swings
 const POWER_RATE = 55;
@@ -39,6 +39,10 @@ export class BotBrain {
     if (s.phase === 'flight') this.steerMissile(s, botId, match);
     if (s.currentId !== botId || s.phase !== 'aiming') return;
     if (s.turn !== this.turn) this.begin(s, botId, match);
+    if (this.stage === 'run') {
+      this.run(s, botId, match, dt);
+      return;
+    }
 
     switch (this.stage) {
       case 'think':
@@ -77,6 +81,10 @@ export class BotBrain {
     this.wait = 0.6 + this.random() * 0.7;
     this.plan = null;
     const me = s.tanks.find((t) => t.id === botId)!;
+    if (me.retreat) {
+      this.startRun(s, me, botId, match);
+      return;
+    }
     const target = this.pickTarget(s, me);
     if (!target) {
       match.endTurn(botId);
@@ -122,7 +130,34 @@ export class BotBrain {
     if (has('laser') && this.attempts >= 1 && this.random() < 0.45) use('laser');
     if (has('missile') && this.random() < 0.45) use('missile');
     // Scouts dash away from an enemy that got too close.
+    // Scouts sow a mine where an enemy is likely to come.
+    if (has('mine') && target && dist < 900 && this.random() < 0.35) use('mine');
     if (has('dash') && target && dist < 650 && Math.sign(me.x - target.x) === me.facing && this.random() < 0.6) use('dash');
+  }
+
+  /**
+   * Hit and run: after its shot the Scout drives away from the nearest enemy, often dropping a
+   * mine behind it first, then ends its turn.
+   */
+  private startRun(s: MatchSnapshot, me: TankState, botId: string, match: Match): void {
+    const foe = this.pickTarget(s, me);
+    this.stage = 'run';
+    this.dir = foe ? (Math.sign(me.x - foe.x) as -1 | 1) || 1 : this.random() < 0.5 ? -1 : 1;
+    if (foe && Math.abs(foe.x - me.x) > 1300) this.dir = (-this.dir) as -1 | 1; // far away: move up instead
+    if ((me.abilities?.mine ?? 0) > 0 && this.random() < 0.55) match.useAbility(botId, 'mine');
+    this.driveFor = (0.4 + this.random() * 0.4) * Math.min(me.fuel, 220) / (MATCH.moveSpeed * classOf(me).speed);
+  }
+
+  private run(s: MatchSnapshot, botId: string, match: Match, dt: number): void {
+    const me = s.tanks.find((t) => t.id === botId);
+    this.driveFor -= dt;
+    if (!me?.retreat || this.driveFor <= 0 || me.fuel <= 0) {
+      match.setMove(botId, 0);
+      match.endTurn(botId);
+      this.stage = 'done';
+      return;
+    }
+    match.setMove(botId, this.dir);
   }
 
   /** A guided missile in flight: on the way down, the bot turns it toward its target (roughly). */
@@ -199,7 +234,8 @@ export class BotBrain {
       return 'nuke';
     }
     if (this.random() < 1 - this.tune.specialChance) return 'standard';
-    const pool = left.filter((a) => a !== 'nuke' && (a !== 'airstrike' || this.attempts >= 1));
+    // Artillery saves its Bunker Buster for once it has the range.
+    const pool = left.filter((a) => a !== 'nuke' && ((a !== 'airstrike' && a !== 'buster') || this.attempts >= 1));
     if (pool.length === 0) return 'standard';
     return pool[Math.floor(this.random() * pool.length)]!;
   }

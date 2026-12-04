@@ -35,6 +35,15 @@ export interface TankState {
   bonus: boolean;
   /** Fuel this tank gets each turn. */
   fuelMax: number;
+  /** Hit and run (Scout): the shot has landed and this tank has a few seconds to drive away. No firing. */
+  retreat: boolean;
+}
+
+/** A Scout mine on the ground. It blows up when an enemy tank drives onto it. */
+export interface MineState {
+  id: number;
+  x: number;
+  owner: string;
 }
 
 export type MatchPhase = 'aiming' | 'flight' | 'over';
@@ -141,6 +150,8 @@ export interface MatchSnapshot {
   eruption: boolean;
   /** Hit points left on each building or bridge, by structure id. Empty on maps without them. */
   structures: number[];
+  /** Mines on the ground (Scout). */
+  mines: MineState[];
 }
 
 /** Sent once per match (and to late-joining spectators). Terrain is the heavy part. */

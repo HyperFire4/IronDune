@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> **Version 1.1** (Phase 11). Six tank classes with their own 3D models and abilities, eleven battlefields in 3D (four new fun maps), seven shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
+> **Version 1.2** (Phase 11b). Six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
 
 ## Run it
 ```bash
@@ -28,7 +28,7 @@ The barrel stays on the side your tank faces; to shoot the other way, drive that
 | Drive | A / D or left / right arrows | on-screen arrows (touch) |
 | Aim | drag, or Q / E angle and W / S power | drag |
 | Fire | Space | Fire button (fires the moment you touch it) |
-| Pick ammo | 1 to 7 | Ammo button next to Fire |
+| Pick ammo | 1 to 9 | Ammo button next to Fire |
 | Class abilities | F (first) and G (second) | round blue buttons next to Ammo |
 | Steer a guided missile (Rocket) | click where it should go | tap where it should go |
 | End turn without firing | Enter | End turn button |
@@ -258,12 +258,12 @@ regular match where everyone drives the classic tank. All class numbers are one 
 
 | Class | Size | Health | Notes | Ability (uses) |
 | --- | --- | --- | --- | --- |
-| Heavy | 1.28 | 150 | slow, 75% fuel, hits a bit harder | Shield ×2: halves damage taken until your next turn |
-| Scout | 0.78 | 75 | fast, double fuel, small target | Dash ×3: boost 300 forward, free of fuel |
-| Artillery | 1.08 | 80 | 20% more range, bigger blasts | Double shot ×1: a bonus shot right after the first lands |
+| Heavy | 1.28 | 120 | slow, 75% fuel | Shield ×1: halves damage taken until your next turn |
+| Scout | 0.78 | 85 | fast, double fuel, small target, **hit and run** | Mine ×3, Dash ×2 |
+| Artillery | 1.08 | 90 | 20% more range, bigger blasts, **own shells** | Double shot ×2: a bonus shot right after the first lands |
 | Sniper | 0.94 | 90 | +35% damage, small blasts | Laser sight ×3: shows the whole path of this shot |
-| Rocket | 1.0 | 95 | all-rounder | Guided missile ×3: tap once in flight and it flies straight at that spot |
-| Engineer | 1.04 | 105 | all-rounder | Repair ×2 (+30 health), Dirt wall ×2 (a mound of earth in front) |
+| Rocket | 1.0 | 100 | all-rounder | Guided missile ×2: tap once in flight and it flies straight at that spot |
+| Engineer | 1.04 | 100 | all-rounder | Repair ×2 (+30 health), Dirt wall ×2 (a mound of earth in front) |
 
 Size is real: bigger tanks are bigger targets and their barrel is higher and longer, smaller ones are harder to hit.
 Each class has its own stylised 3D model (`client/src/entities/tankDesign.ts` for the shape, `tankKits.ts` for the
@@ -285,3 +285,30 @@ bars in the middle, wind and small round icon buttons on the right) and a bottom
 abilities, ammo and a round Fire button on the right). Zoom buttons sit small on the left. The middle of the screen stays clear.
 
 Fixed on the way: rope bridges and other structures turned white once damaged (they now darken from their own colour).
+
+## Phase 11b (version 1.2): class rework, fuller maps, phone HUD fixes
+
+**Classes rebalanced** (all numbers still in `shared/src/constants/classes.ts`):
+- **Heavy**: health 150 → 120, normal damage (was +10%), one shield per match (was two).
+- **Scout, reworked**: health 85, normal damage. *Hit and run*: after every shot, once it lands, the Scout gets 6 seconds
+  to drive away with the fuel it has left (it cannot fire again; press **Done** to finish early). *Mine ×3*: drop a mine
+  where you stand. It blows up (32 damage) when an enemy drives onto it. Your own mines show clearly; enemy mines are faint,
+  so watch the ground. *Dash ×2* as before.
+- **Artillery**: health 80 → 90, double shot twice a match, and two shells only it carries:
+  **Barrage ×2** (five shells in a wide spread) and **Bunker Buster ×2** (52 damage and a huge crater). They show in the
+  ammo tray only for Artillery; keys 8 and 9.
+- **Rocket**: two guided missiles a match (was three), health 95 → 100.
+- **Engineer**: health 105 → 100 (its repairs already add up to 60).
+- The bot plays all of it: Scouts lay mines and run after shooting, Artillery uses its own shells.
+
+**Maps.** Many more background pieces: Pirate Cove now has an open sea with rocky islands, sea stacks, a harbour with
+huts on stilts, sailing boats and seagulls. Haunted Graveyard has a haunted manor, a dead forest, rows of graves behind an
+iron fence, jack-o'-lanterns, fog and bats. Thunderstorm Plains has a tornado, a farmstead with silos, hay bales, fields,
+poplar rows and power pylons. **Jungle Temple is rebuilt** as a dense jungle: layers of big trees with vines, giant
+emergent trees, palms, elephant-ear plants, steep karst hills, mist, a waterfall, overgrown ruins and parrots.
+The pieces are in `client/src/terrain/landmarks11b.ts`.
+
+**Phone HUD.** The little silver dots are gone (decorative panel rivets, and the dotted aim line, which is now one
+fading dashed line). The bottom-right buttons are lined up on a grid: aim readout and End turn on top, abilities in a row,
+then ammo and Fire. The map tip sits at the bottom between the drive buttons and the Fire cluster.
+

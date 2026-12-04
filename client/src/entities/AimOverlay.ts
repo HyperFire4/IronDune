@@ -161,30 +161,46 @@ export class AimOverlay {
     c.globalAlpha = 1;
   }
 
-  /** The first moments of the shell's path, as dots that drift along it. */
+  /**
+   * The first moments of the shell's path, as a short dashed line that fades out and creeps
+   * forward. (Loose dots read as random specks on a phone, so it is one joined line now.)
+   */
   private drawPreview(f: AimFrame, muzzle: { x: number; y: number }, angle: number, vis: number): void {
     if (f.laser) {
       this.drawLaser(f, muzzle, angle, vis);
       return;
     }
-    const pts = previewPath(f.terrain, muzzle, angle, this.powerShown, f.wind, 0.9, 0.05, f.gravity, f.range);
-    if (pts.length < 2) return;
+    const pts = [muzzle, ...previewPath(f.terrain, muzzle, angle, this.powerShown, f.wind, 0.7, 0.025, f.gravity, f.range)];
+    if (pts.length < 3) return;
     const c = this.ctx;
-    const phase = (f.time * 0.0016) % 1;
-    for (let i = 0; i < pts.length - 1; i += 1) {
-      const a = pts[i]!;
-      const b = pts[i + 1]!;
-      const s = f.project(a.x + (b.x - a.x) * phase, a.y + (b.y - a.y) * phase);
-      const fade = 1 - i / pts.length;
-      c.fillStyle = `rgba(${INK},${0.3 * fade * vis * this.emphasis})`;
+    const screen = pts.map((p) => f.project(p.x, p.y));
+    const offset = -((f.time * 0.03) % 16);
+    c.save();
+    c.lineCap = 'round';
+    c.setLineDash([7, 9]);
+    c.lineDashOffset = offset;
+    const first = screen[0]!;
+    const last = screen[screen.length - 1]!;
+    const fading = (rgb: string, alpha: number) => {
+      const g = c.createLinearGradient(first.x, first.y, last.x, last.y);
+      g.addColorStop(0, `rgba(${rgb},${alpha})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      return g;
+    };
+    const trace = (dy: number) => {
       c.beginPath();
-      c.arc(s.x, s.y + 1, 2.6 + 1.7 * fade, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = `rgba(255,240,207,${(0.2 + 0.7 * fade) * vis * this.emphasis})`;
-      c.beginPath();
-      c.arc(s.x, s.y, 1.7 + 1.7 * fade, 0, Math.PI * 2);
-      c.fill();
-    }
+      c.moveTo(first.x, first.y + dy);
+      for (const p of screen) c.lineTo(p.x, p.y + dy);
+      c.stroke();
+    };
+    const a = vis * this.emphasis;
+    c.strokeStyle = fading(INK, 0.35 * a);
+    c.lineWidth = 5;
+    trace(1);
+    c.strokeStyle = fading('255,240,207', 0.9 * a);
+    c.lineWidth = 2.6;
+    trace(0);
+    c.restore();
   }
 
   /** Sniper laser sight: the whole flight, wind and all, as a red beam with a target ring where it lands. */
