@@ -4,6 +4,7 @@ import { BotBrain } from './bot';
 import { MATCH, WORLD } from '../constants';
 import { defaultSettings, applySettingsPatch } from '../gameRules/lobby';
 import { generateTerrain, surfaceSlope } from '../gameRules/terrain';
+import { isVoid, layoutFor } from '../gameRules/mapLayout';
 import { MAP_IDS } from '../constants';
 import { RoomManager } from '../rooms/RoomManager';
 import type { ServerMessage } from '../protocol/messages';
@@ -17,11 +18,18 @@ describe('terrain', () => {
     const a = generateTerrain(id), b = generateTerrain(id);
     expect(a).toEqual(b);
     expect(a).toHaveLength(WORLD.width + 1);
+    // Walls of buildings and the edges of gaps are meant to be impassable; everything else is climbable.
+    const special = layoutFor(id).structures.map((s) => [s.from - 12, s.to + 12] as const);
+    const nearGap = (x: number) => a.slice(Math.max(0, x - 12), x + 13).some((v) => isVoid(v));
     let worst = 0;
-    for (let x = 20; x < WORLD.width - 20; x += 4) worst = Math.max(worst, Math.abs(surfaceSlope(a, x)));
+    for (let x = 20; x < WORLD.width - 20; x += 4) {
+      if (nearGap(x) || special.some(([f, t]) => x >= f && x <= t)) continue;
+      worst = Math.max(worst, Math.abs(surfaceSlope(a, x)));
+    }
     expect(worst).toBeLessThan(MATCH.maxClimb);
-    expect(Math.min(...a)).toBeGreaterThan(250);
-    expect(Math.max(...a)).toBeLessThan(WORLD.height - 100);
+    const solid = a.filter((v) => !isVoid(v));
+    expect(Math.min(...solid)).toBeGreaterThan(150);
+    expect(Math.max(...solid)).toBeLessThan(WORLD.height - 100);
   });
 });
 

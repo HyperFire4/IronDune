@@ -49,7 +49,7 @@ describe('lobby rules', () => {
   });
 
   it('clamps and filters hostile settings input', () => {
-    const p = sanitizeSettingsPatch({ maxPlayers: 999, mapId: 'moon', turnSeconds: 7, wind: 'yes', teamSizes: { blue: -4, red: 3 } });
+    const p = sanitizeSettingsPatch({ maxPlayers: 999, mapId: 'atlantis', turnSeconds: 7, wind: 'yes', teamSizes: { blue: -4, red: 3 } });
     expect(p).toEqual({ maxPlayers: 8, teamSizes: { blue: 1, red: 3 } });
   });
 

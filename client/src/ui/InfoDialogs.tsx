@@ -27,14 +27,35 @@ export function GraphicsField() {
   );
 }
 
+function Slider({ label, value, onChange, disabled }: { label: string; value: number; onChange: (v: number) => void; disabled?: boolean }) {
+  return (
+    <label className="slider">
+      <span>{label}</span>
+      <input type="range" min={0} max={1} step={0.05} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
+      <b>{Math.round(value * 100)}</b>
+    </label>
+  );
+}
+
+/** Master, music and effects volume, and mute. Used in the main Settings and in the match menu. */
+export function SoundFields() {
+  const s = useSettings();
+  return (
+    <div className="field">
+      <span>Sound</span>
+      <Toggle label="Mute all sound" checked={s.muted} onChange={(v) => updateSettings({ muted: v })} />
+      <Slider label="Master" value={s.volume} disabled={s.muted} onChange={(v) => updateSettings({ volume: v })} />
+      <Slider label="Music" value={s.musicVolume} disabled={s.muted} onChange={(v) => updateSettings({ musicVolume: v })} />
+      <Slider label="Effects" value={s.sfxVolume} disabled={s.muted} onChange={(v) => updateSettings({ sfxVolume: v })} />
+    </div>
+  );
+}
+
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const s = useSettings();
   return (
     <Dialog title="Settings" onClose={onClose}>
-      <label className="field">
-        <span>Master volume (sound arrives in a later phase)</span>
-        <input type="range" min={0} max={1} step={0.05} value={s.volume} onChange={(e) => updateSettings({ volume: Number(e.target.value) })} />
-      </label>
+      <SoundFields />
       <GraphicsField />
       <div className="field">
         <Toggle label="Reduce motion" checked={s.reduceMotion} onChange={(v) => updateSettings({ reduceMotion: v })} />

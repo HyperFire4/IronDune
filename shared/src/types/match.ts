@@ -46,13 +46,18 @@ export interface Crater {
   /** Where the shell struck, on the ground plane. */
   y: number;
   radius: number;
+  /** Negative builds a mound instead of digging (volcano bombs). */
   depth: number;
+  /** Buildings or bridges (structure ids) this blast brought down. Applied after digging. */
+  wreck?: number[];
 }
 
 export interface BlastHit {
   id: string;
   damage: number;
   killed: boolean;
+  /** The tank fell off the world (into the sky or the river). */
+  fell?: boolean;
 }
 
 /** An explosion that already happened. Clients dedupe by id. */
@@ -111,6 +116,12 @@ export interface MatchSnapshot {
   terrainVersion: number;
   result: MatchResult | null;
   tanks: TankState[];
+  /** Volcano: the lava surface (world y), or null on maps without lava. */
+  lava: number | null;
+  /** True while the volcano is erupting (nobody's turn; lava bombs in the air). */
+  eruption: boolean;
+  /** Hit points left on each building or bridge, by structure id. Empty on maps without them. */
+  structures: number[];
 }
 
 /** Sent once per match (and to late-joining spectators). Terrain is the heavy part. */
@@ -124,6 +135,8 @@ export interface MatchInit {
   terrain: number[];
   /** How many craters are already carved into `terrain`. */
   terrainVersion: number;
+  /** Buildings and bridges already down when this was sent (structure ids). */
+  wrecked: number[];
   maxFuel: number;
   maxHp: number;
 }

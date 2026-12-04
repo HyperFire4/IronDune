@@ -31,6 +31,7 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
           {MAP_IDS.map((id) => (
             <button key={id} type="button" role="radio" className="map" aria-checked={s.mapId === id} disabled={off} onClick={() => set({ mapId: id })} title={MAPS[id].blurb}>
               <MapPreview mapId={id} />
+              {MAPS[id].fun && <em className="map__badge">Fun</em>}
               <span>{MAPS[id].name}</span>
             </button>
           ))}

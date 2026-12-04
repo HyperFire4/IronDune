@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { WORLD, walkY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { AMMO, HAZARD_OWNER, MAPS, WORLD, mapGravity, surfaceY, walkY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import * as sfx from '../audio/sfx';
+import { music } from '../audio/music';
 import { AimOverlay } from '../entities/AimOverlay';
 import { Effects } from '../entities/effects';
 import { Labels } from '../entities/Labels';
@@ -12,6 +14,9 @@ import { FOV, Stage } from '../render/Stage';
 import { getSettings } from '../state/settings';
 import { makeBackdrop } from '../terrain/Backdrop';
 import { Ground } from '../terrain/Ground';
+import { Lava } from '../terrain/lava';
+import { Scenery } from '../terrain/scenery';
+import { Structures } from '../terrain/structures';
 import { MAP_ART, type MapArt } from '../terrain/mapArt';
 import { makeProps } from '../terrain/props';
 import { Weather } from '../terrain/weather';
@@ -43,6 +48,15 @@ export class BattleView {
   private readonly effects: Effects;
   private readonly clouds: Clouds;
   private readonly weather: Weather;
+  private readonly scenery: Scenery;
+  private readonly structures: Structures | null;
+  private readonly lava: Lava | null;
+  private readonly gravity: number;
+  private erupting = false;
+  /** The home screen's bot battle is silent; only a real match makes sound. */
+  private readonly sound: boolean;
+  private readonly shellVy = new Map<number, number>();
+  private lastTick = -1;
   private readonly aim: AimOverlay | null;
   private readonly labels: Labels;
   private readonly rig: CameraRig;
@@ -84,6 +98,7 @@ export class BattleView {
   ) {
     this.store = opts.store ?? matchStore;
     this.showcase = Boolean(opts.showcase);
+    this.sound = !this.showcase;
     this.match = this.store.getInit()!;
     this.art = MAP_ART[this.match.mapId];
     this.calm = getSettings().reduceMotion || (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
@@ -93,8 +108,17 @@ export class BattleView {
     this.ground = new Ground(this.match, this.art, quality);
     this.store.takeDirty(); // the first build already has every crater so far
     scene.add(this.ground.group);
-    scene.add(makeBackdrop(this.ground, this.art, quality));
+    if (this.art.backdrop.style !== 'islands') scene.add(makeBackdrop(this.ground, this.art, quality));
     scene.add(makeProps(this.ground, this.art, quality));
+    this.gravity = mapGravity(this.match.mapId);
+    this.scenery = new Scenery(this.art, this.ground, quality, this.match.mapId);
+    scene.add(this.scenery.group);
+    const st = new Structures(this.match.mapId, quality, this.match.wrecked ?? []);
+    this.structures = st.count > 0 ? st : null;
+    if (this.structures) scene.add(this.structures.group);
+    const lava = MAPS[this.match.mapId].rules.lava;
+    this.lava = lava ? new Lava(this.store.getState()?.lava ?? lava.startY) : null;
+    if (this.lava) scene.add(this.lava.group);
     this.clouds = new Clouds(this.art, quality.clouds, 1800);
     scene.add(this.clouds.group);
     this.weather = new Weather(this.art, quality.weather);
@@ -124,11 +148,20 @@ export class BattleView {
   /** Compile shaders and draw once before the loading text goes away. */
   async warmUp(): Promise<void> {
     this.frame(performance.now());
+    // Explosion pieces are hidden until used, and hidden things are not compiled. Show them for the
+    // compile, so the first shot does not stall while the phone builds their shaders.
+    this.effects.prepare(true);
+    // Same for a shell in flight: build one out of sight, compile it, then throw it away.
+    const probe = new ShellView({ id: -1, owner: '', x: 1800, y: 300, vx: 0, vy: 0, ammo: 'standard' }, this.match.terrain, this.effects, this.quality.shadows, this.gravity);
+    this.stage.scene.add(probe.group);
     try {
       await this.stage.renderer.compileAsync(this.stage.scene, this.stage.camera);
+      this.stage.render(); // and upload them to the GPU once, off screen behind the loading text
     } catch {
       /* older browsers: compiled on first draw instead */
     }
+    this.effects.prepare(false);
+    probe.dispose();
   }
 
   start(): void {
@@ -166,6 +199,14 @@ export class BattleView {
     return { x: (v.x + 1) * 0.5 * this.width, y: (1 - v.y) * 0.5 * this.height };
   };
 
+  /** Where a sound comes from, seen from the camera: left/right and how close to the action. */
+  private at(x: number, yDown: number): sfx.Place {
+    const hw = Math.max(200, this.rig.halfWidth);
+    const dx = x - this.rig.x;
+    const d = Math.hypot(dx, yDown - this.rig.y) / hw;
+    return { pan: Math.max(-1, Math.min(1, dx / hw)), near: Math.max(0, Math.min(1, 1.5 - d * 0.75)) };
+  }
+
   private later(ms: number, fn: () => void): void {
     this.timers.push({ at: this.clock + ms / 1000, fn });
   }
@@ -192,13 +233,20 @@ export class BattleView {
         this.lastTurn = state.turn;
         this.focus = null;
         this.input?.newTurn();
+        if (this.sound && state.currentId && !state.result && state.phase === 'aiming') {
+          if (state.currentId === this.store.getSelf()) sfx.yourTurn();
+          else sfx.otherTurn();
+        }
+        if (this.sound) music.setHeat(Math.min(1, state.turn / 14));
       }
+      if (this.sound) this.playTimer(state);
       this.input?.update(dt);
       const dirty = this.store.takeDirty();
       if (dirty) this.ground.update(dirty);
       this.updateTanks(state, dt, time);
       this.syncShells(state, dt, time);
       this.playBlasts(state);
+      this.playMap(state, dt);
       this.playVictory(state);
       const target = this.cameraTarget(state);
       if (target) this.rig.follow(target.x, target.y, target.speed, dt);
@@ -212,6 +260,7 @@ export class BattleView {
     this.weather.setScale(scale);
     this.effects.update(dt);
     this.clouds.update(dt, state?.wind ?? 0);
+    this.scenery.update(dt);
     this.weather.update(dt, state?.wind ?? 0, c.x, c.y, this.rig.halfWidth);
     this.stage.render();
 
@@ -225,6 +274,7 @@ export class BattleView {
         draft,
         dragging: this.input?.dragging ?? false,
         wind: state.wind,
+        gravity: this.gravity,
         terrain: this.match.terrain,
         project: (x, y) => this.project(x, -y, 0) ?? { x: -9999, y: -9999 },
         width: this.width,
@@ -242,12 +292,12 @@ export class BattleView {
     if (this.perf.done || !this.onSlow) return;
     // The real battle only steps down from High chosen by Auto. The home screen always watches itself.
     if (!this.showcase && (!this.quality.auto || this.quality.level !== 'high')) return;
-    if (this.clock < 4) return;
+    if (this.clock < 2) return;
     if (document.hidden) return;
     this.perf.frames += 1;
     if (this.perf.time === 0) this.perf.time = now;
     const span = (now - this.perf.time) / 1000;
-    if (span < 6) return;
+    if (span < 4) return;
     this.perf.done = true;
     if (this.perf.frames / span < (this.showcase ? 26 : 30)) this.onSlow();
   }
@@ -258,8 +308,26 @@ export class BattleView {
     this.lastBlast = state.blasts.reduce((m, b) => Math.max(m, b.id), 0);
   }
 
+  /** Ticks for the last five seconds of your own turn. */
+  private playTimer(state: MatchSnapshot): void {
+    const left = state.timeLeft;
+    if (left === null || state.currentId !== this.store.getSelf() || state.phase !== 'aiming') {
+      this.lastTick = -1;
+      return;
+    }
+    const sec = Math.ceil(left);
+    if (sec !== this.lastTick && sec <= 5 && sec > 0) sfx.tick(sec <= 3);
+    this.lastTick = sec;
+  }
+
   private updateTanks(state: MatchSnapshot, dt: number, time: number): void {
     const selfId = this.store.getSelf();
+    if (this.sound) {
+      const driving = state.tanks.find((t) => t.moving && t.alive);
+      const v = driving && this.views.get(driving.id);
+      if (v) sfx.setEngine(1, this.at(v.x, v.y));
+      else sfx.setEngine(0);
+    }
     const draft = this.showcase ? null : aimControl.getDraft();
     for (const t of state.tanks) {
       let v = this.views.get(t.id);
@@ -306,7 +374,7 @@ export class BattleView {
       live.add(s.id);
       let v = this.shells.get(s.id);
       if (!v) {
-        v = new ShellView(s, this.match.terrain, this.effects, this.quality.shadows);
+        v = new ShellView(s, this.match.terrain, this.effects, this.quality.shadows, this.gravity);
         this.shells.set(s.id, v);
         this.stage.scene.add(v.group);
         const gun = this.views.get(s.owner);
@@ -315,7 +383,17 @@ export class BattleView {
           const m = gun.muzzle();
           this.effects.muzzleFlash(m.x, m.y, gun.aimDeg);
           if (s.owner === this.store.getSelf() && !this.calm) this.rig.shake(0.18);
+          if (this.sound && AMMO[s.ammo]?.selectable !== false) sfx.cannon(this.at(m.x, m.y), s.ammo === 'nuke');
+          else if (this.sound && s.ammo === 'prong') sfx.cannon(this.at(m.x, m.y));
         }
+        if (this.sound && s.ammo === 'bomblet') sfx.split(this.at(s.x, s.y));
+        if (this.sound && (s.ammo === 'airbomb' || s.ammo === 'lavabomb')) sfx.whistle(this.at(s.x, s.y));
+      }
+      if (this.sound && s.ammo === 'bouncer') {
+        // y grows downward: falling (vy > 0) then suddenly rising means it skipped off the ground.
+        const prev = this.shellVy.get(s.id);
+        if (prev !== undefined && prev > 40 && s.vy < -20) sfx.bounce(this.at(s.x, s.y));
+        this.shellVy.set(s.id, s.vy);
       }
       v.update(s, age, state.wind, dt, time);
     }
@@ -323,6 +401,7 @@ export class BattleView {
       if (live.has(id)) continue;
       v.dispose();
       this.shells.delete(id);
+      this.shellVy.delete(id);
     }
   }
 
@@ -332,11 +411,27 @@ export class BattleView {
       if (b.id <= this.lastBlast) continue;
       this.lastBlast = Math.max(this.lastBlast, b.id);
       const killed = b.hits.some((h) => h.killed);
+      if (b.ammo === 'burn') {
+        this.effects.burn(b.x, b.y);
+        if (this.sound) sfx.sizzle(this.at(b.x, b.y));
+        for (const h of b.hits) {
+          const v = this.views.get(h.id);
+          if (!v) continue;
+          v.hit(h.damage);
+          this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, '#ff8a3a', 26);
+          this.labels.popup(v.x, -v.y + 118, h.killed ? 'BURNED UP' : 'LAVA!', '#ffcf7a', 18);
+          if (h.killed) v.blowTurret();
+        }
+        this.focus = { x: b.x, y: b.y, until: this.clock + 1.4 };
+        continue;
+      }
       if (b.ammo === 'airstrike') {
         this.effects.flare(b.x);
+        if (this.sound) sfx.airstrike(this.at(b.x, b.y));
         this.labels.popup(b.x, -b.y + 50, 'INCOMING', '#ff8a73', 20);
       } else {
         this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0, b.ammo);
+        if (this.sound) sfx.explosion(b.radius / 76, this.at(b.x, b.y), b.ammo === 'nuke');
         if (b.ammo === 'nuke' && !this.calm) {
           this.flashEl.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' });
         }
@@ -350,10 +445,18 @@ export class BattleView {
         const v = this.views.get(h.id);
         if (!v) continue;
         v.hit(h.damage);
+        if (this.sound) {
+          const p = this.at(v.x, v.y);
+          if (h.fell) sfx.fall(p);
+          else if (h.killed) sfx.tankDestroyed(p);
+          else if (h.damage >= 8) sfx.armorHit(p, h.damage >= 30);
+        }
         // Bigger hits get bigger numbers, so you can read how hard something landed at a glance.
         const size = Math.round(Math.min(44, 22 + h.damage * 0.3));
         this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, h.killed ? '#ff6a4d' : '#ffb06b', size);
-        if (h.killed) {
+        if (h.fell) {
+          this.labels.popup(v.x, -v.y + 118, b.owner === h.id || b.owner === HAZARD_OWNER ? 'FELL!' : 'KNOCKED OFF!', '#efe3c6', 18);
+        } else if (h.killed) {
           this.labels.popup(v.x, -v.y + 118, 'DESTROYED', '#efe3c6', 18);
           v.blowTurret();
           this.effects.cookOff(v.x, v.y - 24);
@@ -364,6 +467,34 @@ export class BattleView {
         }
       }
     }
+  }
+
+  /** Map hazards: buildings and bridges, the lava line, eruptions. */
+  private playMap(state: MatchSnapshot, dt: number): void {
+    if (this.structures) {
+      const fell = this.structures.sync(state.structures ?? [], this.match.wrecked ?? [], dt, (x, y, heavy) => this.effects.damageSmoke(this.tmp.set(x, y, -20), heavy));
+      for (const st of fell) {
+        const mid = (st.from + st.to) / 2;
+        const ground = st.kind === 'tower' ? surfaceY(this.match.terrain, mid) : st.top(mid);
+        const height = st.kind === 'tower' ? Math.max(40, ground - st.top(mid)) : 40;
+        this.effects.collapse(st.from, st.to, ground - (st.kind === 'tower' ? 0 : 10), height);
+        this.labels.popup(mid, -st.top(mid) + 60, st.kind === 'tower' ? 'COLLAPSE!' : 'BRIDGE DOWN!', '#ffcf7a', 22);
+        if (this.sound) sfx.collapse(this.at(mid, ground), st.kind === 'tower');
+        if (!this.calm) this.rig.shake(0.5);
+        this.focus = { x: mid, y: st.top(mid), until: this.clock + 1.6 };
+      }
+    }
+    if (this.lava && state.lava !== null) this.lava.update(dt, state.lava, this.rig.x);
+    if (state.eruption && !this.erupting) {
+      const x = WORLD.width / 2;
+      const y = surfaceY(this.match.terrain, x) - 30;
+      this.effects.eruption(x, y);
+      this.labels.popup(x, -y + 160, 'ERUPTION!', '#ff8a3a', 34);
+      if (this.sound) sfx.eruption(this.at(x, y));
+      if (!this.calm) this.rig.shake(0.8);
+      this.focus = { x, y: y + 120, until: this.clock + 1.2 };
+    }
+    this.erupting = state.eruption;
   }
 
   /**
@@ -377,6 +508,14 @@ export class BattleView {
       ? [state.result.winnerId]
       : state.tanks.filter((t) => t.team !== null && t.team === state.result!.winnerTeam && t.alive).map((t) => t.id);
     this.winners = winner;
+    if (this.sound) {
+      const self = this.store.getSelf();
+      const me = state.tanks.find((t) => t.id === self);
+      music.setQuiet(true);
+      sfx.stopEngine();
+      // Players hear whether they won; watchers just hear the fanfare.
+      this.later(900, () => (!me || winner.includes(me.id) || (me.team !== null && me.team === state.result!.winnerTeam) ? sfx.victory() : sfx.defeat()));
+    }
     const views = winner.flatMap((id) => (this.views.get(id) ? [this.views.get(id)!] : []));
     for (const v of views) v.winner = true;
     if (views[0]) {
@@ -412,6 +551,11 @@ export class BattleView {
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
+    if (this.sound) {
+      sfx.stopEngine();
+      music.setQuiet(false);
+      music.setHeat(0);
+    }
     if (!this.showcase) matchStore.onCamera(null);
     this.observer.disconnect();
     this.input?.dispose();
@@ -420,6 +564,9 @@ export class BattleView {
     this.effects.dispose();
     this.clouds.dispose();
     this.weather.dispose();
+    this.scenery.dispose();
+    this.structures?.dispose();
+    this.lava?.dispose();
     this.ground.dispose();
     this.aim?.dispose();
     this.labels.dispose();

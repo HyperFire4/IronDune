@@ -1,4 +1,7 @@
-import { AIM, BOT, MATCH, PLAYER_AMMO, type AmmoId } from '../constants';
+import { AIM, BOT, MAPS, MATCH, PLAYER_AMMO, WORLD, type AmmoId } from '../constants';
+import { mapGravity } from '../gameRules/ballistics';
+import { isVoid } from '../gameRules/mapLayout';
+import { surfaceY } from '../gameRules/terrain';
 import type { MatchSnapshot, TankState } from '../types';
 import { dangerRadius, planShot, type ShotPlan } from './aiming';
 import type { Match } from './Match';
@@ -81,6 +84,14 @@ export class BotBrain {
 
   private afterThinking(s: MatchSnapshot, botId: string, match: Match): void {
     const me = s.tanks.find((t) => t.id === botId)!;
+    // Map hazards first: get out of the lava, and away from a drop where a blast could shove it off.
+    const escape = this.escapeRoute(s, me, match);
+    if (escape && me.fuel > 10) {
+      this.dir = escape.dir;
+      this.driveFor = escape.dist / MATCH.moveSpeed;
+      this.stage = 'drive';
+      return;
+    }
     if (this.random() < 0.4 && me.fuel > 30) {
       this.dir = this.random() < 0.5 ? -1 : 1;
       this.driveFor = (35 + this.random() * 110) / MATCH.moveSpeed;
@@ -103,11 +114,12 @@ export class BotBrain {
     this.ammo = this.chooseAmmo(me, target);
     // It reads the wind like a person would: roughly, not exactly.
     const wind = s.wind * (1 + this.noise() * BOT.windMisread);
-    let ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare, this.ammo);
+    const g = mapGravity(match.init.mapId);
+    let ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare, this.ammo, g);
     if (this.ammo !== 'standard' && this.endangersFriends(ideal, s.tanks, spare)) {
       // Too close for comfort with that one: keep it for later and fire a plain shell.
       this.ammo = 'standard';
-      ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare);
+      ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare, 'standard', g);
     }
     // Human-sized error that fades as the bot zeroes in on the same enemy, but never fully (see BOT).
     let k = Math.max(BOT.errorFloor, 1 - BOT.zeroIn * this.attempts);
@@ -165,6 +177,38 @@ export class BotBrain {
     const foes = s.tanks.filter((t) => t.alive && t.id !== me.id && (me.team === null || t.team !== me.team));
     if (foes.length === 0) return null;
     return foes.reduce((a, b) => (Math.abs(a.x - me.x) <= Math.abs(b.x - me.x) ? a : b));
+  }
+
+  /**
+   * Where to drive to be safe: out of lava (toward the nearer dry ground), or back from the edge
+   * of an island or riverbank on maps where blasts shove tanks. Null when it is safe already.
+   */
+  private escapeRoute(s: MatchSnapshot, me: TankState, match: Match): { dir: -1 | 1; dist: number } | null {
+    const terrain = match.init.terrain;
+    const hot = (x: number) => s.lava !== null && surfaceY(terrain, x) > s.lava - 6;
+    if (hot(me.x)) {
+      for (let d = 10; d < 900; d += 10) {
+        for (const dir of [-1, 1] as const) {
+          const x = me.x + dir * d;
+          if (x > MATCH.edgeMargin && x < WORLD.width - MATCH.edgeMargin && !hot(x)) return { dir, dist: d + 30 };
+        }
+      }
+    }
+    if (MAPS[match.init.mapId].rules.knockback > 0) {
+      const reach = 110;
+      const edge = (dir: -1 | 1) => {
+        for (let d = 0; d <= reach; d += 5) {
+          const c = Math.round(me.x + dir * d);
+          if (c >= 0 && c < terrain.length && isVoid(terrain[c]!)) return d;
+        }
+        return Infinity;
+      };
+      const left = edge(-1);
+      const right = edge(1);
+      if (left < reach && left <= right) return { dir: 1, dist: Math.min(reach - left + 10, 140) };
+      if (right < reach) return { dir: -1, dist: Math.min(reach - right + 10, 140) };
+    }
+    return null;
   }
 
   /** Roughly bell shaped, between -1 and 1. */

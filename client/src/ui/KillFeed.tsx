@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { PLAYER_COLORS } from '@irondune/shared';
+import { HAZARD_OWNER, PLAYER_COLORS } from '@irondune/shared';
 import { useMatchState } from '../network/matchStore';
 
 interface Entry {
@@ -31,14 +31,23 @@ export function KillFeed() {
       if (b.id <= seen.current) continue;
       seen.current = Math.max(seen.current, b.id);
       const shooter = names.get(b.owner);
-      const color = PLAYER_COLORS[(shooter?.colorIndex ?? 0) % PLAYER_COLORS.length]!;
+      const hazard = b.owner === HAZARD_OWNER;
+      const color = hazard ? '#ff7a2a' : PLAYER_COLORS[(shooter?.colorIndex ?? 0) % PLAYER_COLORS.length]!;
       for (const h of b.hits) {
         const victim = names.get(h.id)?.name ?? 'someone';
         const who = shooter?.name ?? 'Someone';
         const self = h.id === b.owner;
-        const text = h.killed
-          ? self ? `${who} destroyed themselves` : `${who} destroyed ${victim}`
-          : self ? `${who} hit themselves for ${h.damage}` : `${who} hit ${victim} for ${h.damage}`;
+        let text: string;
+        if (hazard) {
+          const what = b.ammo === 'burn' ? 'The lava' : 'A lava bomb';
+          text = h.killed ? (b.ammo === 'burn' ? `${victim} melted in the lava` : `${what} destroyed ${victim}`) : `${what} hit ${victim} for ${h.damage}`;
+        } else if (h.fell) {
+          text = self ? `${who} fell off the map` : `${who} sent ${victim} over the edge`;
+        } else {
+          text = h.killed
+            ? self ? `${who} destroyed themselves` : `${who} destroyed ${victim}`
+            : self ? `${who} hit themselves for ${h.damage}` : `${who} hit ${victim} for ${h.damage}`;
+        }
         fresh.push({ key: b.id * 100 + fresh.length, text, color, kill: h.killed });
       }
     }

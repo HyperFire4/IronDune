@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { music } from './audio/music';
 import { useSession } from './state/session';
 import { Lobby } from './ui/Lobby';
 import { MainMenu } from './ui/MainMenu';
@@ -25,6 +26,10 @@ export default function App() {
   useEffect(() => {
     if (room) setPanel(null);
   }, [room]);
+
+  // The menu and lobby have their own theme; each battlefield has its own tune.
+  const track = !room || room.status === 'lobby' ? 'menu' : room.settings.mapId;
+  useEffect(() => music.play(track), [track]);
 
   const close = useCallback(() => setPanel(null), []);
 

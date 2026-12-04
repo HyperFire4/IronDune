@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AIM, AMMO, PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { AIM, AMMO, MAPS, PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
 import { aimControl, useAimDraft, type AimDraft } from '../network/aimControl';
 import { matchStore, useMatchState } from '../network/matchStore';
 import { isTouchDevice, useFullscreen } from '../platform/fullscreen';
@@ -7,9 +7,29 @@ import { useSession } from '../state/session';
 import { AmmoPicker } from './AmmoPicker';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
-import { GraphicsField } from './InfoDialogs';
+import { GraphicsField, SoundFields } from './InfoDialogs';
+import { updateSettings, useSettings } from '../state/settings';
 import { KillFeed } from './KillFeed';
 import { Results } from './Results';
+
+/** Quick sound on/off in the corner of the battle screen. */
+function MuteButton() {
+  const { muted } = useSettings();
+  return (
+    <button
+      type="button"
+      className="btn btn--ghost btn--small mute"
+      aria-label={muted ? 'Sound off. Turn sound on' : 'Sound on. Mute'}
+      aria-pressed={muted}
+      onClick={(e) => { e.currentTarget.blur(); updateSettings({ muted: !muted }); }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9h4l5-4v14l-5-4H4z" />
+        {muted ? <path d="m16 9 5 6m0-6-5 6" /> : <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
+      </svg>
+    </button>
+  );
+}
 
 function Meter({ label, value, max, tone }: { label: string; value: number; max: number; tone: 'hp' | 'fuel' }) {
   const pct = Math.max(0, Math.min(1, value / max));
@@ -122,9 +142,12 @@ export function Hud() {
   const canAct = myTurn && mine?.alive === true && state.phase === 'aiming';
   const shown = mine ?? current;
   const color = (t?: TankState) => (t ? PLAYER_COLORS[t.colorIndex % PLAYER_COLORS.length] : undefined);
-  const turnText = state.phase === 'over' ? 'Match over' : !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
+  const turnText = state.phase === 'over' ? 'Match over' : state.eruption ? 'Eruption!' : !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
   const flying = state.shells[0];
-  const sub = state.phase === 'flight' ? `${flying ? AMMO[flying.ammo].name : 'Shell'} away` : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
+  const sub = state.eruption
+    ? 'Lava bombs incoming'
+    : state.phase === 'flight' ? `${flying ? AMMO[flying.ammo].name : 'Shell'} away` : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
+  const mapInfo = MAPS[room.settings.mapId];
   const isHost = room.hostId === playerId;
   const touch = isTouchDevice();
   const meInRoom = room.players.find((p) => p.id === playerId);
@@ -162,6 +185,7 @@ export function Hud() {
             {fullscreen.active ? 'Exit full' : 'Fullscreen'}
           </Button>
         )}
+        <MuteButton />
         <Button variant="ghost" small onClick={() => setMenu(true)}>Menu</Button>
       </div>
 
@@ -213,6 +237,10 @@ export function Hud() {
           : spectating ? 'Watching live · the camera follows the action · scroll to zoom' : 'The camera follows the action · scroll to zoom'}
       </p>
 
+      {mapInfo.tip && turn <= 2 && state.phase !== 'over' && (
+        <p className="map-tip" role="status"><b>{mapInfo.name}</b>{mapInfo.tip}</p>
+      )}
+      {state.eruption && <div className="banner banner--hazard" aria-hidden="true"><span>Eruption!</span></div>}
       {banner !== null && current && (
         <div className="banner" key={banner} style={{ ['--tone' as string]: color(current) }} aria-hidden="true">
           <span>{myTurn ? 'Your turn' : `${current.name}'s turn`}</span>
@@ -223,6 +251,7 @@ export function Hud() {
 
       {menu && (
         <Dialog title="Match menu" onClose={() => setMenu(false)}>
+          <SoundFields />
           <GraphicsField />
           <p className="plate__sub">{spectating ? 'You are watching this match.' : 'Leaving ends your part in this match.'}</p>
           <div className="dialog__actions" style={{ justifyContent: 'flex-start' }}>

@@ -1,0 +1,81 @@
+import type { MapId } from '../types';
+
+/**
+ * How a map changes the rules. The classic maps use the defaults; the fun maps (Phase 9) bend them.
+ * Server, offline match, bot and aiming preview all read this, so a shot plays the same everywhere.
+ */
+export interface MapRules {
+  /** Multiplies SHELL.gravity. Below 1 means long, floaty arcs. */
+  gravity: number;
+  /** Multiplies the wind range. 0 = never any wind (no air on the moon). */
+  wind: number;
+  /** How far (world units) a full-strength standard hit shoves a tank. 0 = no shove. */
+  knockback: number;
+  /** Lava that floods low ground, rises after each eruption, and burns tanks standing in it. */
+  lava: LavaRules | null;
+}
+
+export interface LavaRules {
+  /** Lava surface at the start (world y, down is bigger). Ground lower than this is under lava. */
+  startY: number;
+  /** How much it rises with each eruption, and the highest it can get. */
+  rise: number;
+  topY: number;
+  /** An eruption happens every this many turns. */
+  every: number;
+  /** Lava bombs thrown per eruption. */
+  bombs: number;
+  /** Damage to a tank that starts its turn in lava. */
+  burn: number;
+}
+
+const CLASSIC: MapRules = { gravity: 1, wind: 1, knockback: 0, lava: null };
+
+export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon', 'islands', 'moon', 'junkyard', 'volcano'];
+
+export interface MapInfo {
+  name: string;
+  blurb: string;
+  /** Fun maps get a badge in the map picker and a tip at the start of a match. */
+  fun: boolean;
+  /** One line shown when the match starts. */
+  tip?: string;
+  rules: MapRules;
+}
+
+export const MAPS: Record<MapId, MapInfo> = {
+  desert: { name: 'Scorched Dunes', blurb: 'Long rolling dunes. Easy to read, hard to hide in.', fun: false, rules: CLASSIC },
+  snowfield: { name: 'Frostline', blurb: 'Soft hills and a deep valley between the two sides.', fun: false, rules: CLASSIC },
+  canyon: { name: 'Red Gorge', blurb: 'Stepped plateaus. High ground decides everything.', fun: false, rules: CLASSIC },
+  islands: {
+    name: 'Sky Islands',
+    blurb: 'Floating islands and rope bridges. Blasts shove tanks. Fall off and you are out.',
+    fun: true,
+    tip: 'Blasts shove tanks and punch through the islands. Fall off and you are out!',
+    rules: { ...CLASSIC, knockback: 90 },
+  },
+  moon: {
+    name: 'Moon Base',
+    blurb: 'Low gravity and no wind. Shells fly in long, floaty arcs.',
+    fun: true,
+    tip: 'Low gravity: shells fly much further. Use less power than you think.',
+    rules: { ...CLASSIC, gravity: 0.42, wind: 0 },
+  },
+  junkyard: {
+    name: 'Junkyard City',
+    blurb: 'Ruined towers and a bridge over the river. Knock them down to open the way.',
+    fun: true,
+    tip: 'Towers block shots until they fall. Break the bridge to drop anyone on it!',
+    rules: { ...CLASSIC, knockback: 30 },
+  },
+  volcano: {
+    name: 'Volcano',
+    blurb: 'Lava rises with every eruption, and lava bombs reshape the ground.',
+    fun: true,
+    tip: 'Every few turns the volcano erupts and the lava rises. Stay out of the lava!',
+    rules: {
+      ...CLASSIC,
+      lava: { startY: 680, rise: 9, topY: 620, every: 4, bombs: 5, burn: 15 },
+    },
+  },
+};

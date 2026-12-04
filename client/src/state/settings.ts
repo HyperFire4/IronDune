@@ -7,7 +7,13 @@ export type GraphicsQuality = 'auto' | 'high' | 'low';
 export interface UserSettings {
   callsign: string;
   graphics: GraphicsQuality;
-  volume: number; // 0..1, used from the audio phase onward
+  /** Master volume, 0..1. */
+  volume: number;
+  /** Music and sound effects, 0..1, under the master. */
+  musicVolume: number;
+  sfxVolume: number;
+  /** Quick mute from the battle screen; keeps the volumes as they were. */
+  muted: boolean;
   reduceMotion: boolean;
   /** The home screen shows a live 3D bot battle (off = a light flat picture). */
   liveMenu: boolean;
@@ -20,7 +26,10 @@ const KEY = 'irondune.settings.v1';
 const defaults = (): UserSettings => ({
   callsign: '',
   graphics: 'auto',
-  volume: 0.7,
+  volume: 0.8,
+  musicVolume: 0.6,
+  sfxVolume: 0.9,
+  muted: false,
   reduceMotion:
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   serverUrl: '',
@@ -50,6 +59,12 @@ export function updateSettings(patch: Partial<UserSettings>): void {
 }
 
 export const getSettings = (): UserSettings => current;
+
+/** Non-React code (the sound engine) can listen for changes too. */
+export function subscribeSettings(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
 export function useSettings(): UserSettings {
   return useSyncExternalStore(

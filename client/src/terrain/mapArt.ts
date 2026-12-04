@@ -1,9 +1,16 @@
 import type { MapId } from '@irondune/shared';
 
 /** How the far scenery is shaped. */
-export type BackdropStyle = 'dunes' | 'peaks' | 'mesas';
+export type BackdropStyle = 'dunes' | 'peaks' | 'mesas' | 'islands' | 'craters' | 'city' | 'volcanic';
 /** Which 3D props are scattered around. */
-export type PropKind = 'cactus' | 'shrub' | 'rock' | 'pine' | 'snowrock' | 'hoodoo' | 'boulder' | 'deadtree';
+export type PropKind =
+  | 'cactus' | 'shrub' | 'rock' | 'pine' | 'snowrock' | 'hoodoo' | 'boulder' | 'deadtree'
+  | 'bush' | 'roundtree' | 'flowers' | 'moonrock' | 'dish' | 'tire' | 'barrel' | 'scrapcar' | 'basalt' | 'charred';
+/** Big set pieces far behind the battlefield that give each map its character (see scenery.ts). */
+export type Landmark =
+  | 'arch' | 'ruins' | 'farDunes' | 'observatory' | 'frozenFalls' | 'farPeaks' | 'spires' | 'river' | 'farMesas'
+  | 'skyIslands' | 'cloudSea' | 'earth' | 'moonBase' | 'farCraters' | 'skyline' | 'crane' | 'smokestacks'
+  | 'farVolcano' | 'ashPlume' | 'lavaGlow';
 
 /**
  * The look of one map. Colours are sRGB hex. Everything here is presentation only:
@@ -18,6 +25,12 @@ export interface MapArt {
     /** Colour of the sun's glow in the sky, and where it sits (x: -1 left .. 1 right, y: height 0..1). */
     sunGlow: string;
     sunAt: { x: number; y: number };
+    /** 0..1: stars in the upper sky (night and space maps). */
+    stars?: number;
+    /** 0..1: thin streaky clouds painted high in the sky. */
+    cirrus?: number;
+    /** Colour of the sky below the horizon (seen past the edge of floating islands). */
+    below?: string;
   };
   /** Far scenery fades to this colour with distance. Should match the sky near the horizon. */
   haze: string;
@@ -52,7 +65,9 @@ export interface MapArt {
   deep: string;
   backdrop: { style: BackdropStyle; near: string; far: string; cap?: string; height: number };
   props: { kind: PropKind; weight: number }[];
-  weather: 'sand' | 'snow' | 'dust';
+  weather: 'sand' | 'snow' | 'dust' | 'ash' | 'motes' | 'none';
+  /** Set pieces in the distance. */
+  landmarks: Landmark[];
   clouds: { color: string; opacity: number };
   /** Dust kicked up by tanks and debris. */
   dust: string;
@@ -61,7 +76,7 @@ export interface MapArt {
 
 export const MAP_ART: Record<MapId, MapArt> = {
   desert: {
-    sky: { zenith: '#1f3552', upper: '#5b7d9c', horizon: '#f1c58c', sunGlow: '#ffd9a0', sunAt: { x: 0.55, y: 0.22 } },
+    sky: { zenith: '#1f3552', upper: '#5b7d9c', horizon: '#f1c58c', sunGlow: '#ffd9a0', sunAt: { x: 0.55, y: 0.22 }, cirrus: 0.5 },
     haze: '#e8bf8f',
     light: {
       sun: '#ffe2b8', sunIntensity: 3.1, sunDir: [-0.55, 0.62, 0.56],
@@ -75,12 +90,13 @@ export const MAP_ART: Record<MapId, MapArt> = {
     backdrop: { style: 'dunes', near: '#d39a62', far: '#c99a7c', height: 340 },
     props: [{ kind: 'cactus', weight: 2 }, { kind: 'shrub', weight: 5 }, { kind: 'rock', weight: 4 }],
     weather: 'sand',
+    landmarks: ['farDunes', 'arch', 'ruins'],
     clouds: { color: '#fff1dc', opacity: 0.55 },
     dust: '#f0c488',
     rock: '#a8774e',
   },
   snowfield: {
-    sky: { zenith: '#20344d', upper: '#5f84a6', horizon: '#dbe7ef', sunGlow: '#f4f8ff', sunAt: { x: -0.5, y: 0.3 } },
+    sky: { zenith: '#20344d', upper: '#5f84a6', horizon: '#dbe7ef', sunGlow: '#f4f8ff', sunAt: { x: -0.5, y: 0.3 }, cirrus: 0.35 },
     haze: '#cfdde8',
     light: {
       sun: '#fff6ea', sunIntensity: 2.6, sunDir: [-0.5, 0.72, 0.48],
@@ -94,12 +110,13 @@ export const MAP_ART: Record<MapId, MapArt> = {
     backdrop: { style: 'peaks', near: '#7f93a6', far: '#a8bccc', cap: '#f6fafc', height: 1150 },
     props: [{ kind: 'pine', weight: 6 }, { kind: 'snowrock', weight: 3 }],
     weather: 'snow',
+    landmarks: ['farPeaks', 'frozenFalls', 'observatory'],
     clouds: { color: '#ffffff', opacity: 0.6 },
     dust: '#eef5fa',
     rock: '#7c8a96',
   },
   canyon: {
-    sky: { zenith: '#2b2a3f', upper: '#7a5e66', horizon: '#f3a96a', sunGlow: '#ffc58a', sunAt: { x: 0.35, y: 0.12 } },
+    sky: { zenith: '#2b2a3f', upper: '#7a5e66', horizon: '#f3a96a', sunGlow: '#ffc58a', sunAt: { x: 0.35, y: 0.12 }, cirrus: 0.6, stars: 0.15 },
     haze: '#e19a68',
     light: {
       sun: '#ffd0a0', sunIntensity: 3.0, sunDir: [-0.6, 0.55, 0.58],
@@ -113,8 +130,89 @@ export const MAP_ART: Record<MapId, MapArt> = {
     backdrop: { style: 'mesas', near: '#b25e38', far: '#c98a6c', height: 560 },
     props: [{ kind: 'hoodoo', weight: 3 }, { kind: 'boulder', weight: 4 }, { kind: 'deadtree', weight: 2 }],
     weather: 'dust',
+    landmarks: ['farMesas', 'spires', 'arch', 'river'],
     clouds: { color: '#ffe0c4', opacity: 0.45 },
     dust: '#e8a878',
     rock: '#9a5233',
+  },
+  islands: {
+    sky: { zenith: '#1a56a0', upper: '#5a9fdc', horizon: '#b9dcf3', sunGlow: '#fff0c8', sunAt: { x: 0.5, y: 0.38 }, cirrus: 0.5, below: '#9cc3e2' },
+    haze: '#a9cde9',
+    light: {
+      sun: '#fff3dc', sunIntensity: 3.0, sunDir: [-0.5, 0.7, 0.5],
+      rim: '#d6ecff', rimIntensity: 1.3,
+      skyFill: '#b6d8f2', groundFill: '#6f8f4e', fillIntensity: 1.1,
+      exposure: 1.0,
+    },
+    ground: { flat: '#7cb24a', slope: '#5d8d39', crest: '#9cc95c', far: '#86b65a', scorch: '#2c2418', detail: 'pebble', roughness: 0.9 },
+    strata: ['#8b6a4a', '#74583e', '#9c7a58', '#5f4a39', '#7d6a5a', '#4e4038'],
+    deep: '#2e2824',
+    backdrop: { style: 'islands', near: '#6d9a4a', far: '#a9c8d8', height: 0 },
+    props: [{ kind: 'roundtree', weight: 3 }, { kind: 'bush', weight: 5 }, { kind: 'flowers', weight: 5 }, { kind: 'rock', weight: 2 }],
+    weather: 'motes',
+    landmarks: ['cloudSea', 'skyIslands'],
+    clouds: { color: '#ffffff', opacity: 0.5 },
+    dust: '#d9d2bf',
+    rock: '#8a7766',
+  },
+  moon: {
+    sky: { zenith: '#010208', upper: '#03060f', horizon: '#141a2a', sunGlow: '#dfe6ff', sunAt: { x: 0.62, y: 0.42 }, stars: 1 },
+    haze: '#11151f',
+    light: {
+      sun: '#ffffff', sunIntensity: 3.4, sunDir: [-0.6, 0.6, 0.55],
+      rim: '#7fa8ff', rimIntensity: 1.6,
+      skyFill: '#3a4660', groundFill: '#4a4a4a', fillIntensity: 0.7,
+      exposure: 1.05,
+    },
+    ground: { flat: '#a9a8a3', slope: '#85847f', crest: '#c6c5bf', far: '#8c8b86', scorch: '#262626', detail: 'pebble', roughness: 1 },
+    strata: ['#8e8d88', '#6f6e6a', '#9b9a95', '#5b5a57', '#7a7975', '#454543'],
+    deep: '#1c1c1c',
+    backdrop: { style: 'craters', near: '#8a8984', far: '#5a5c66', cap: '#b9b8b2', height: 620 },
+    props: [{ kind: 'moonrock', weight: 6 }, { kind: 'dish', weight: 1 }],
+    weather: 'none',
+    landmarks: ['earth', 'farCraters', 'moonBase'],
+    clouds: { color: '#ffffff', opacity: 0 },
+    dust: '#bdbcb6',
+    rock: '#7c7b77',
+  },
+  junkyard: {
+    sky: { zenith: '#2b2645', upper: '#76587a', horizon: '#f2a86a', sunGlow: '#ffb070', sunAt: { x: 0.3, y: 0.1 }, cirrus: 0.7, stars: 0.2 },
+    haze: '#c08f74',
+    light: {
+      sun: '#ffc796', sunIntensity: 2.8, sunDir: [-0.55, 0.55, 0.6],
+      rim: '#ff9e6a', rimIntensity: 1.6,
+      skyFill: '#9d8aa8', groundFill: '#6e5a4a', fillIntensity: 0.95,
+      exposure: 1.0,
+    },
+    ground: { flat: '#8d7d69', slope: '#6d6053', crest: '#a39079', far: '#80705f', scorch: '#1f1a16', detail: 'pebble', roughness: 0.95 },
+    strata: ['#7a6a5a', '#5e5249', '#8a7a68', '#4d443d', '#6b5d50', '#3a332e'],
+    deep: '#1e1a17',
+    backdrop: { style: 'city', near: '#6e5e55', far: '#9c7f78', height: 160 },
+    props: [{ kind: 'tire', weight: 4 }, { kind: 'barrel', weight: 4 }, { kind: 'scrapcar', weight: 2 }, { kind: 'rock', weight: 2 }],
+    weather: 'dust',
+    landmarks: ['skyline', 'crane', 'smokestacks', 'river'],
+    clouds: { color: '#ffd2b0', opacity: 0.5 },
+    dust: '#c9ad8e',
+    rock: '#6f6258',
+  },
+  volcano: {
+    sky: { zenith: '#120a10', upper: '#3a1a1c', horizon: '#c4532b', sunGlow: '#ff7a3a', sunAt: { x: -0.4, y: 0.06 }, cirrus: 0.4, stars: 0.35 },
+    haze: '#5c2a22',
+    light: {
+      sun: '#ffc9a8', sunIntensity: 2.3, sunDir: [-0.55, 0.6, 0.55],
+      rim: '#ff6a2a', rimIntensity: 1.8,
+      skyFill: '#6a4a4a', groundFill: '#4a2416', fillIntensity: 0.85,
+      exposure: 1.0,
+    },
+    ground: { flat: '#4d4340', slope: '#38302e', crest: '#62564f', far: '#3f3634', scorch: '#120c0a', detail: 'pebble', roughness: 0.95 },
+    strata: ['#45393a', '#2f2627', '#54443f', '#2a2020', '#4a3631', '#1c1515'],
+    deep: '#120c0c',
+    backdrop: { style: 'volcanic', near: '#3a302e', far: '#5a3a36', cap: '#6a4a40', height: 900 },
+    props: [{ kind: 'basalt', weight: 4 }, { kind: 'charred', weight: 3 }, { kind: 'boulder', weight: 3 }],
+    weather: 'ash',
+    landmarks: ['farVolcano', 'ashPlume', 'lavaGlow'],
+    clouds: { color: '#6a4a48', opacity: 0.55 },
+    dust: '#6b5a54',
+    rock: '#4a3e3a',
   },
 };

@@ -46,13 +46,13 @@ export class ShellView {
   private trailClock = 0;
   private readonly from = new THREE.Vector3();
 
-  constructor(s: ShellState, private readonly terrain: number[], private readonly effects: Effects, shadows: boolean) {
+  constructor(s: ShellState, private readonly terrain: number[], private readonly effects: Effects, shadows: boolean, private readonly gravity: number = SHELL.gravity) {
     this.x = s.x;
     this.y = s.y;
     const look = AMMO[s.ammo]?.look ?? AMMO.standard.look;
     this.size = look.size;
     this.tint = new THREE.Color(look.tint);
-    this.fiery = s.ammo === 'ember' || s.ammo === 'firestorm';
+    this.fiery = s.ammo === 'ember' || s.ammo === 'firestorm' || s.ammo === 'lavabomb';
     const special = s.ammo !== 'standard';
     this.mat = new THREE.MeshStandardMaterial({
       color: special ? this.tint.clone().lerp(new THREE.Color('#ffffff'), 0.2) : new THREE.Color('#c8a04e'),
@@ -86,7 +86,7 @@ export class ShellView {
     let left = Math.min(ageMs, 200) / 1000;
     while (left > 1e-4) {
       const d = Math.min(SHELL.step, left);
-      stepShell(p, wind, d);
+      stepShell(p, wind, d, this.gravity);
       left -= d;
       // Never guess past the ground: the server will say when and where it burst.
       if (p.x >= 0 && p.x <= WORLD.width && p.y >= walkY(this.terrain, p.x)) {

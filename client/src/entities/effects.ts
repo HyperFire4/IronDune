@@ -104,6 +104,22 @@ export class Effects {
     }
   }
 
+  /**
+   * Show every pooled explosion piece (true) so the renderer compiles its shader up front,
+   * then hide them all again (false). Used once while the battlefield loads.
+   */
+  prepare(show: boolean): void {
+    for (const b of this.balls) b.mesh.visible = show;
+    for (const r of this.rings) r.mesh.visible = show;
+    for (const r of this.airRings) r.mesh.visible = show;
+    for (const g of this.glares) g.sprite.visible = show;
+    if (!show) {
+      for (const b of this.balls) b.on = false;
+      for (const r of [...this.rings, ...this.airRings]) r.on = false;
+      for (const g of this.glares) g.on = false;
+    }
+  }
+
   /** Tell the particle shaders how big one world unit is on screen at distance one. */
   setScale(s: number): void {
     this.glow.setScale(s);
@@ -329,6 +345,57 @@ export class Effects {
           const sp = rand(200, 480);
           this.streaks.spawn({ x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.4, 0.9), width: 2.2, color: this.col.spark });
         }
+      });
+    }
+  }
+
+  /** Volcano: a tank sitting in lava catches fire for a moment. */
+  burn(x: number, yDown: number): void {
+    const y = -yDown;
+    this.fireball(x, y + 10, 0, 6, 34, 0.6, 30, C('#ff7a2a'));
+    this.flash(x, y, 2, C('#ff6a20'), 0.5);
+    for (let i = 0; i < 24; i += 1) {
+      this.glow.spawn({
+        x: x + rand(-30, 30), y: y + rand(0, 10), z: rand(-14, 14), vx: rand(-20, 20), vy: rand(60, 160),
+        life: rand(0.4, 0.9), size: [rand(10, 22), 2], alpha: [0.9, 0], color: this.col.fire, color1: this.col.fireTrail, drag: 1,
+      });
+    }
+    this.burners.push({ x, y, spread: 26, left: 1.4, clock: 0, rate: this.quality.level === 'low' ? 0.12 : 0.06, color: C('#ff7a2a') });
+  }
+
+  /** A building comes down: a rolling wall of dust and falling chunks along its width. */
+  collapse(from: number, to: number, yDown: number, height: number): void {
+    const y = -yDown;
+    const lo = this.quality.level === 'low';
+    const w = to - from;
+    const n = Math.round((lo ? 18 : 36) * Math.max(1, w / 100));
+    for (let i = 0; i < n; i += 1) {
+      const x = from + Math.random() * w;
+      this.smoke.spawn({
+        x, y: y + rand(0, height), z: rand(-60, 30), vx: rand(-90, 90), vy: rand(-20, 60), vz: rand(-30, 40),
+        life: rand(1.6, 3), size: [rand(30, 50), rand(90, 150)], alpha: [0.75, 0], color: this.col.dust, color1: this.col.smokeLight, drag: 1.2,
+      });
+    }
+    for (let k = 0; k < 3; k += 1) this.after(k * 0.35, () => this.debris.burst(from + Math.random() * w, y + height * (0.6 - k * 0.2), lo ? 8 : 16, 1.4, 0.3));
+    this.flash((from + to) / 2, y + height / 2, 1.5, C('#ffcf9a'), 0.4);
+  }
+
+  /** The volcano erupts: a fountain of fire and a burst of ash from the summit. */
+  eruption(x: number, yDown: number): void {
+    const y = -yDown;
+    const lo = this.quality.level === 'low';
+    this.glare(x, y + 40, 900, 0.6, C('#ff8a3a'));
+    this.flash(x, y + 60, 12, C('#ff6a20'), 1.2);
+    for (let k = 0; k < 4; k += 1) this.after(k * 0.18, () => this.fireball(x + rand(-40, 40), y + 40 + k * 30, rand(-20, 20), 40, rand(120, 180), 1.2, 160, C('#ff7a2a')));
+    for (let i = 0; i < (lo ? 40 : 90); i += 1) {
+      const a = rand(Math.PI * 0.3, Math.PI * 0.7);
+      const sp = rand(300, 900);
+      this.streaks.spawn({ x: x + rand(-30, 30), y: y + 20, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: rand(0.8, 1.8), width: rand(3, 5), color: C('#ffb347'), gravity: -500, drag: 0.5 });
+    }
+    for (let i = 0; i < (lo ? 20 : 44); i += 1) {
+      this.smoke.spawn({
+        x: x + rand(-80, 80), y: y + rand(40, 200), z: rand(-60, 30), vx: rand(-40, 40), vy: rand(90, 220), vz: rand(-20, 20),
+        life: rand(3, 5), size: [rand(60, 100), rand(220, 360)], alpha: [0.7, 0], color: this.col.soot, color1: this.col.smoke, drag: 0.4,
       });
     }
   }

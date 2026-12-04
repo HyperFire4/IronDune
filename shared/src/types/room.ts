@@ -1,6 +1,6 @@
 export type GameMode = 'ffa' | 'team';
 export type TeamId = 'blue' | 'red';
-export type MapId = 'desert' | 'snowfield' | 'canyon';
+export type MapId = 'desert' | 'snowfield' | 'canyon' | 'islands' | 'moon' | 'junkyard' | 'volcano';
 export type AmmoPreset = 'standard' | 'abundant';
 export type PlayerRole = 'player' | 'spectator';
 export type RoomStatus = 'lobby' | 'in-match';

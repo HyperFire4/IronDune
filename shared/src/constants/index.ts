@@ -1,4 +1,4 @@
-import type { AmmoPreset, MapId, RoomSettings, TeamId } from '../types';
+import type { AmmoPreset, RoomSettings, TeamId } from '../types';
 
 export const GAME_TITLE = 'Irondune';
 export const GAME_TAGLINE = 'Artillery arena';
@@ -28,13 +28,6 @@ export const RECONNECT = {
 export const TEAM_IDS: readonly TeamId[] = ['blue', 'red'];
 export const TEAM_LABEL: Record<TeamId, string> = { blue: 'Blue', red: 'Red' };
 
-export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon'];
-export const MAPS: Record<MapId, { name: string; blurb: string }> = {
-  desert: { name: 'Scorched Dunes', blurb: 'Long rolling dunes. Easy to read, hard to hide in.' },
-  snowfield: { name: 'Frostline', blurb: 'Soft hills and a deep valley between the two sides.' },
-  canyon: { name: 'Red Gorge', blurb: 'Stepped plateaus. High ground decides everything.' },
-};
-
 export const AMMO_PRESETS: Record<AmmoPreset, { name: string; blurb: string }> = {
   standard: { name: 'Standard', blurb: 'Specials are limited: 3 trident, 3 cluster, 3 bouncer, 2 firestorm, 2 airstrike, 1 nuke.' },
   abundant: { name: 'Abundant', blurb: 'Double the specials. Good for chaos and testing.' },
@@ -57,4 +50,5 @@ export const BOT_NAMES = [
 
 export const DEFAULT_PLAYER_NAME = 'Commander';
 export * from './match';
+export * from './maps';
 export * from './ammo';

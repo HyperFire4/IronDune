@@ -1,4 +1,4 @@
-import { AIM, AMMO, type AmmoId } from '../constants';
+import { AIM, AMMO, SHELL, type AmmoId } from '../constants';
 import {
   facingForAngle, launch, muzzlePoint, simulateShell, tankTarget, type Target,
 } from '../gameRules/ballistics';
@@ -43,6 +43,7 @@ export function planShot(
   wind: number,
   spare: (t: TankState) => boolean,
   ammo: AmmoId = 'standard',
+  gravity: number = SHELL.gravity,
 ): ShotPlan {
   const reach = dangerRadius(ammo);
   const bounces = AMMO[ammo].behaviour?.bounces ?? 0;
@@ -60,6 +61,7 @@ export function planShot(
       dt: 1 / 60,
       skipIndex: shooterIdx,
       bounces,
+      gravity,
     });
     impactOf = { x: hit.x, y: hit.y };
     let s = Math.hypot(hit.x - goal.x, hit.y - goal.y);

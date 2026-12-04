@@ -1,13 +1,15 @@
 import {
-  AIM, AIRSTRIKE, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, MATCH, SHELL, WORLD, isPlayerAmmo, type AmmoId, type AmmoSpec,
+  AIM, AIRSTRIKE, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, SHELL, WORLD, isPlayerAmmo,
+  type AmmoId, type AmmoSpec, type MapRules,
 } from '../constants';
 import {
-  bounceShell, clamp, damageAt, facingForAngle, groundCrossing, launch, muzzlePoint, outOfBounds, stepShell,
+  bounceShell, clamp, damageAt, facingForAngle, groundCrossing, launch, mapGravity, muzzlePoint, outOfBounds, stepShell,
   tankHitCenter, walkY,
 } from '../gameRules/ballistics';
-import { carveCrater } from '../gameRules/craters';
+import { carveCrater, digRules, wreckStructure } from '../gameRules/craters';
+import { isVoid, layoutFor, type Structure } from '../gameRules/mapLayout';
 import { TurnQueue } from '../gameRules/turns';
-import { generateTerrain, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
+import { generateTerrain, mapWind, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
 import type {
   BlastEvent, BlastHit, Crater, MatchInit, MatchPhase, MatchResult, MatchSnapshot, PlayerStats, RoomSettings, ShellState,
   TankState, TeamId,
@@ -68,6 +70,16 @@ export class Match {
   private shooter: string | null = null;
   private shotHit = false;
   private elapsed = 0;
+  private readonly rules: MapRules;
+  private readonly gravity: number;
+  private readonly structures: readonly Structure[];
+  /** Hit points left per structure id. */
+  private readonly structureHp: number[];
+  /** Structure ids already down. Shared with init, so late joiners get it. */
+  private readonly wrecked: number[] = [];
+  private lavaY: number | null = null;
+  private turnsSinceEruption = 0;
+  private erupting = false;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -75,6 +87,11 @@ export class Match {
     private readonly random: () => number = Math.random,
   ) {
     this.terrain = generateTerrain(settings.mapId);
+    this.rules = MAPS[settings.mapId].rules;
+    this.gravity = mapGravity(settings.mapId);
+    this.structures = layoutFor(settings.mapId).structures;
+    this.structureHp = this.structures.map((st) => st.hp);
+    this.lavaY = this.rules.lava?.startY ?? null;
     this.init = {
       matchId: (nextMatchId += 1),
       mapId: settings.mapId,
@@ -82,13 +99,14 @@ export class Match {
       height: WORLD.height,
       terrain: this.terrain,
       terrainVersion: 0,
+      wrecked: this.wrecked,
       maxFuel: MATCH.maxFuel,
       maxHp: MATCH.maxHp,
     };
     const stockScale = settings.ammoPreset === 'abundant' ? 2 : 1;
     const stock = (): Partial<Record<AmmoId, number>> =>
       Object.fromEntries(Object.entries(AMMO_STOCK).map(([k, n]) => [k, (n ?? 0) * stockScale]));
-    const xs = spawnPositions(this.terrain, players.map((p) => p.team), settings.mode);
+    const xs = spawnPositions(this.terrain, players.map((p) => p.team), settings.mode, settings.mapId);
     players.forEach((p, i) => {
       this.stats.set(p.id, { id: p.id, shots: 0, hits: 0, damage: 0, taken: 0, kills: 0, selfDamage: 0 });
       const x = xs[i]!;
@@ -177,7 +195,7 @@ export class Match {
 
   endTurn(playerId: string): boolean {
     if (this.stage !== 'aiming' || playerId !== this.currentId) return false;
-    this.beginTurn();
+    this.advance();
     return true;
   }
 
@@ -191,7 +209,7 @@ export class Match {
     if (this.stage === 'over') return;
     if (this.stage === 'aiming') {
       if (this.checkOver()) return;
-      if (this.currentId === playerId) this.beginTurn();
+      if (this.currentId === playerId) this.advance();
     }
     // During flight or settle the turn passes on when the shot has played out.
   }
@@ -212,7 +230,13 @@ export class Match {
     if (this.stage === 'settle') {
       this.settleLeft -= dt;
       if (this.settleLeft <= 0) {
-        if (!this.checkOver()) this.beginTurn();
+        if (this.erupting) {
+          // The eruption is over: the lava creeps up.
+          this.erupting = false;
+          const lava = this.rules.lava!;
+          this.lavaY = Math.max(lava.topY, (this.lavaY ?? lava.startY) - lava.rise);
+        }
+        if (!this.checkOver()) this.advance();
       }
       return true;
     }
@@ -251,6 +275,9 @@ export class Match {
       })),
       blasts: this.blasts.map(({ age: _age, ...b }) => b),
       terrainVersion: this.init.terrainVersion,
+      lava: this.lavaY,
+      eruption: this.erupting,
+      structures: [...this.structureHp],
       result: this.result,
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
@@ -283,7 +310,7 @@ export class Match {
       const before = Math.ceil(this.timeLeft);
       this.timeLeft -= dt;
       if (this.timeLeft <= 0) {
-        this.beginTurn();
+        this.advance();
         return true;
       }
       if (Math.ceil(this.timeLeft) !== before) changed = true;
@@ -313,7 +340,7 @@ export class Match {
     for (const s of flying) {
       const prev = { x: s.x, y: s.y };
       const wasRising = s.vy < 0;
-      stepShell(s, this.wind);
+      stepShell(s, this.wind, SHELL.step, this.gravity);
       s.age += SHELL.step;
       if (outOfBounds(s) || s.age > SHELL.maxFlightTime) continue; // flew off the map: a miss
       const behaviour = AMMO[s.ammo].behaviour;
@@ -392,35 +419,26 @@ export class Match {
 
   private explode(x: number, y: number, owner: string, ammoId: AmmoId): void {
     const ammo = AMMO[ammoId];
-    const ownerTank = this.tanks.get(owner);
     const hits: BlastHit[] = [];
-    const mine = this.stats.get(owner);
-    let hurtAnEnemy = false;
     // Damage is worked out against the ground as it was a moment ago, before this blast digs it up.
+    const hurtNow: { t: Tank; damage: number }[] = [];
     for (const t of this.tanks.values()) {
       if (!t.alive) continue;
       const c = tankHitCenter(this.terrain, t);
-      let damage = damageAt(Math.hypot(x - c.x, y - c.y), ammo);
-      const teammate = t.id !== owner && t.team !== null && t.team === ownerTank?.team;
-      if (teammate && !MATCH.friendlyFire) damage = 0;
-      if (damage <= 0) continue;
-      damage = Math.min(damage, t.hp); // never more than the hit points that were left
-      t.hp -= damage;
-      const killed = t.hp <= 0;
-      if (killed) t.alive = false;
-      hits.push({ id: t.id, damage, killed });
-
-      this.stats.get(t.id)!.taken += damage;
-      if (t.id === owner) {
-        if (mine) mine.selfDamage += damage;
-      } else if (!teammate && mine) {
-        mine.damage += damage;
-        hurtAnEnemy = true;
-        if (killed) mine.kills += 1;
+      const damage = damageAt(Math.hypot(x - c.x, y - c.y), ammo);
+      if (damage > 0 && this.hurt(t, damage, owner, hits) > 0) hurtNow.push({ t, damage });
+    }
+    const wreck = this.damageStructures(x, y, ammo);
+    const crater = this.dig(x, y, ammo, wreck);
+    // Fun maps: the blast shoves the tanks it hurt. A shove over an edge is a fall.
+    if (this.rules.knockback > 0) {
+      for (const { t, damage } of hurtNow) {
+        if (!t.alive) continue;
+        const dir = t.x === x ? -t.facing : Math.sign(t.x - x);
+        this.slide(t, dir as 1 | -1, this.rules.knockback * Math.min(1.6, damage / AMMO.standard.damage));
       }
     }
-    if (hurtAnEnemy) this.shotHit = true;
-    const crater = this.dig(x, y, ammo);
+    this.checkFalls(owner, hits);
     this.blasts.push({
       id: this.nextBlastId++,
       x: Math.round(x * 10) / 10,
@@ -435,24 +453,127 @@ export class Match {
   }
 
   /**
-   * A blast on the ground digs a crater sized by its ammo. One that bursts above the ground (on a
-   * tank, say) digs a smaller one, and too high up digs none. Tanks then settle onto the new ground.
+   * Takes hit points off a tank and books it in the stats. Returns the damage actually done.
+   * A fall takes whatever is left and is marked as one.
    */
-  private dig(x: number, y: number, ammo: AmmoSpec): Crater | null {
-    if (ammo.crater.radius <= 0 || ammo.crater.depth <= 0) return null;
+  private hurt(t: Tank, amount: number, owner: string, hits: BlastHit[], fell = false): number {
+    const ownerTank = this.tanks.get(owner);
+    const teammate = t.id !== owner && t.team !== null && t.team === ownerTank?.team;
+    if (teammate && !MATCH.friendlyFire && !fell) return 0;
+    const damage = Math.min(amount, t.hp); // never more than the hit points that were left
+    if (damage <= 0) return 0;
+    t.hp -= damage;
+    const killed = t.hp <= 0;
+    if (killed) {
+      t.alive = false;
+      t.move = 0;
+      t.moving = false;
+    }
+    const prior = hits.find((h) => h.id === t.id);
+    if (prior) {
+      prior.damage += damage;
+      prior.killed = killed;
+      if (fell) prior.fell = true;
+    } else {
+      hits.push(fell ? { id: t.id, damage, killed, fell } : { id: t.id, damage, killed });
+    }
+    this.stats.get(t.id)!.taken += damage;
+    const mine = this.stats.get(owner);
+    if (t.id === owner) {
+      if (mine) mine.selfDamage += damage;
+    } else if (!teammate && mine) {
+      mine.damage += damage;
+      this.shotHit = true;
+      if (killed) mine.kills += 1;
+    }
+    return damage;
+  }
+
+  /** Any tank with nothing under it falls out of the battle. */
+  private checkFalls(owner: string, hits: BlastHit[]): void {
+    for (const t of this.tanks.values()) {
+      if (!t.alive) continue;
+      const c = Math.round(Math.min(WORLD.width, Math.max(0, t.x)));
+      if (!isVoid(this.terrain[c]!)) continue;
+      this.hurt(t, t.hp, owner, hits, true);
+      t.y = surfaceY(this.terrain, t.x);
+    }
+  }
+
+  /** Buildings and bridges in reach lose hit points. Returns the ones that collapse. */
+  private damageStructures(x: number, y: number, ammo: AmmoSpec): number[] {
+    const down: number[] = [];
+    if (ammo.damage <= 0) return down;
+    for (const st of this.structures) {
+      if (this.wrecked.includes(st.id)) continue;
+      const cx = Math.min(st.to, Math.max(st.from, x));
+      const dx = Math.abs(x - cx);
+      const dy = Math.max(0, st.top(cx) - y - 6); // a burst above the roof is further away
+      const dmg = damageAt(Math.hypot(dx, dy), ammo);
+      if (dmg <= 0) continue;
+      this.structureHp[st.id] = Math.max(0, this.structureHp[st.id]! - dmg);
+      if (this.structureHp[st.id] === 0) down.push(st.id);
+    }
+    return down;
+  }
+
+  /** Pushes a tank along the ground (knockback). Stops at walls, other tanks and the map edge. */
+  private slide(t: Tank, dir: 1 | -1, dist: number): void {
+    let left = dist;
+    while (left > 0) {
+      const step = Math.min(2, left);
+      const nx = t.x + dir * step;
+      if (nx < MATCH.edgeMargin || nx > WORLD.width - MATCH.edgeMargin) break;
+      if (this.blocked(t, nx)) break;
+      const rise = surfaceY(this.terrain, t.x) - surfaceY(this.terrain, nx);
+      if (rise > step * MATCH.maxClimb * 1.5) break; // a wall
+      t.x = nx;
+      left -= step;
+      if (isVoid(this.terrain[Math.round(nx)]!)) break; // over the edge
+    }
+    t.y = surfaceY(this.terrain, t.x);
+    t.angle = surfaceAngle(this.terrain, t.x);
+  }
+
+  /**
+   * A blast on the ground digs a crater sized by its ammo. One that bursts above the ground (on a
+   * tank, say) digs a smaller one, and too high up digs none. Buildings it brought down collapse.
+   * Tanks then settle onto the new ground.
+   */
+  private dig(x: number, y: number, ammo: AmmoSpec, wreck: number[]): Crater | null {
     const cx = Math.round(Math.min(WORLD.width, Math.max(0, x)) * 10) / 10;
     const ground = walkY(this.terrain, cx);
-    const scale = 1 - Math.max(0, ground - y) / ammo.blastRadius;
-    if (scale < CRATER_MIN_SCALE) return null;
-    const radius = Math.round(ammo.crater.radius * scale * 10) / 10;
-    const depth = Math.round(ammo.crater.depth * scale * 10) / 10;
-    if (!carveCrater(this.terrain, { x: cx, radius, depth })) return null;
+    let radius = 0;
+    let depth = 0;
+    if (ammo.crater.radius > 0 && ammo.crater.depth !== 0) {
+      const scale = 1 - Math.max(0, ground - y) / ammo.blastRadius;
+      if (scale >= CRATER_MIN_SCALE) {
+        radius = Math.round(ammo.crater.radius * scale * 10) / 10;
+        depth = Math.round(ammo.crater.depth * scale * 10) / 10;
+      }
+    }
+    const rules = digRules(this.init.mapId, this.wrecked);
+    const dug = radius > 0 ? carveCrater(this.terrain, { x: cx, radius, depth }, rules) : null;
+    if (!dug && wreck.length === 0) return null;
+    for (const id of wreck) {
+      this.wrecked.push(id);
+      wreckStructure(this.terrain, this.init.mapId, id);
+    }
     this.init.terrainVersion += 1;
     for (const t of this.tanks.values()) {
+      if (!t.alive) continue;
       t.y = surfaceY(this.terrain, t.x);
       t.angle = surfaceAngle(this.terrain, t.x);
     }
-    return { n: this.init.terrainVersion, x: cx, y: Math.round(ground * 10) / 10, radius, depth };
+    const out: Crater = {
+      n: this.init.terrainVersion,
+      x: cx,
+      y: Math.round(Math.min(ground, WORLD.height) * 10) / 10,
+      radius: dug ? radius : 0,
+      depth: dug ? depth : 0,
+    };
+    if (wreck.length) out.wreck = [...wreck];
+    return out;
   }
 
   /** Ends the match if one side (or nobody) is left. Returns true when it did. */
@@ -483,6 +604,16 @@ export class Match {
     return true;
   }
 
+  /** A turn is over: the volcano may erupt, otherwise the next player goes. */
+  private advance(): void {
+    const lava = this.rules.lava;
+    if (lava && this.turnsSinceEruption >= lava.every) {
+      this.erupt();
+      return;
+    }
+    this.beginTurn();
+  }
+
   private beginTurn(): void {
     for (const t of this.tanks.values()) {
       t.move = 0;
@@ -493,9 +624,64 @@ export class Match {
     this.shells = [];
     this.currentId = next?.id ?? null;
     this.turn += 1;
+    this.turnsSinceEruption += 1;
     if (next) this.tanks.get(next.id)!.fuel = MATCH.maxFuel;
-    this.wind = this.settings.wind ? Math.round((this.random() * 2 - 1) * MATCH.windMax) : 0;
+    this.wind = this.settings.wind ? mapWind(this.init.mapId, this.random) : 0;
     this.timeLeft = next && this.settings.turnSeconds > 0 ? this.settings.turnSeconds : null;
+    // Starting a turn in lava burns. If that finishes the tank, the turn moves on.
+    if (next && this.burn(this.tanks.get(next.id)!)) {
+      if (!this.checkOver()) this.beginTurn();
+    }
+  }
+
+  /** True if ground at x is under the lava. */
+  inLava(x: number): boolean {
+    return this.lavaY !== null && surfaceY(this.terrain, x) > this.lavaY + 1;
+  }
+
+  /** Lava burns a tank standing in it. Returns true if that destroyed it. */
+  private burn(t: Tank): boolean {
+    const lava = this.rules.lava;
+    if (!lava || !t.alive || !this.inLava(t.x)) return false;
+    const hits: BlastHit[] = [];
+    this.hurt(t, lava.burn, HAZARD_OWNER, hits);
+    this.blasts.push({
+      id: this.nextBlastId++,
+      x: Math.round(t.x * 10) / 10,
+      y: Math.round(walkY(this.terrain, t.x) * 10) / 10,
+      radius: 0,
+      owner: HAZARD_OWNER,
+      ammo: 'burn',
+      hits,
+      crater: null,
+      age: 0,
+    });
+    return !t.alive;
+  }
+
+  /** The volcano throws lava bombs across the map. Nobody's turn until they land. */
+  private erupt(): void {
+    const lava = this.rules.lava!;
+    for (const t of this.tanks.values()) {
+      t.move = 0;
+      t.moving = false;
+    }
+    this.turnsSinceEruption = 0;
+    this.erupting = true;
+    this.stage = 'flight';
+    this.currentId = null;
+    this.timeLeft = null;
+    this.shooter = null;
+    this.shotHit = false;
+    this.stepAcc = 0;
+    const cx = WORLD.width / 2;
+    const top = surfaceY(this.terrain, cx) - 40;
+    for (let k = 0; k < lava.bombs; k += 1) {
+      const side = k % 2 === 0 ? 1 : -1;
+      const angle = 90 - side * (14 + this.random() * 40);
+      const speed = 380 + this.random() * 330;
+      this.spawn(HAZARD_OWNER, 'lavabomb', launch({ x: cx + side * 10, y: top }, angle, (speed / SHELL.maxSpeed) * 100), 0);
+    }
   }
 
   private blocked(self: Tank, nx: number): boolean {
@@ -521,6 +707,11 @@ export class Match {
       const nx = t.x + dir * step;
       if (nx < MATCH.edgeMargin || nx > WORLD.width - MATCH.edgeMargin) break;
       if (this.blocked(t, nx)) break;
+      // Never drive off an island or a riverbank: stop at the edge.
+      const ahead = Math.round(Math.min(WORLD.width, Math.max(0, nx + dir * 16)));
+      if (isVoid(this.terrain[ahead]!) || isVoid(this.terrain[Math.round(nx)]!)) break;
+      // Nor down into lava (driving out of it is fine).
+      if (this.inLava(nx) && surfaceY(this.terrain, nx) > surfaceY(this.terrain, t.x)) break;
       const slope = surfaceSlope(this.terrain, nx);
       if (-slope * dir > MATCH.maxClimb) break; // too steep to climb
       const cost = step * Math.sqrt(1 + slope * slope);

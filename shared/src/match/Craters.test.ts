@@ -22,7 +22,7 @@ const fireGround = (m: Match, ammo: 'standard' | 'nuke' = 'standard') => {
   finish(m);
   return m.peek().blasts.at(-1)!;
 };
-const DIGGERS = AMMO_IDS.filter((id) => AMMO[id].crater.radius > 0);
+const DIGGERS = AMMO_IDS.filter((id) => AMMO[id].crater.radius > 0 && AMMO[id].crater.depth > 0);
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe('carving a crater', () => {

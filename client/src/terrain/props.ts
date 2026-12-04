@@ -77,6 +77,77 @@ function build(kind: PropKind, art: MapArt): THREE.BufferGeometry {
         jitter(part(new THREE.DodecahedronGeometry(17, 0), '#7d3f27', { y: 112, sy: 0.45 }), 2, 12),
       ]);
     }
+    case 'bush':
+      return merged([
+        jitter(part(new THREE.IcosahedronGeometry(13, 0), '#4f8f3a', { y: 9, sy: 0.75 }), 1.6, 21),
+        jitter(part(new THREE.IcosahedronGeometry(9, 0), '#64a845', { x: 10, y: 7, z: 4, sy: 0.8 }), 1.2, 22),
+        jitter(part(new THREE.IcosahedronGeometry(8, 0), '#3f7a30', { x: -9, y: 6, z: -3, sy: 0.8 }), 1.2, 23),
+      ]);
+    case 'flowers': {
+      const bits: Part[] = [part(new THREE.IcosahedronGeometry(7, 0), '#5d9a3e', { y: 3, sx: 1.8, sy: 0.5 })];
+      const cols = ['#f2e15a', '#ffffff', '#ef7aa8', '#9fd0ff'];
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        bits.push(part(new THREE.CylinderGeometry(0.5, 0.5, 9, 3), '#4c7a32', { x: Math.cos(a) * 7, y: 6, z: Math.sin(a) * 4 }));
+        bits.push(part(new THREE.IcosahedronGeometry(2.2, 0), cols[i % cols.length]!, { x: Math.cos(a) * 7, y: 11, z: Math.sin(a) * 4 }));
+      }
+      return merged(bits);
+    }
+    case 'roundtree':
+      return merged([
+        part(new THREE.CylinderGeometry(3.5, 5.5, 46, 6), '#6b4a32', { y: 23 }),
+        jitter(part(new THREE.IcosahedronGeometry(30, 1), '#4f8f3a', { y: 64 }), 3, 31),
+        jitter(part(new THREE.IcosahedronGeometry(20, 0), '#67ab48', { x: 16, y: 76, z: 8 }), 2, 32),
+        jitter(part(new THREE.IcosahedronGeometry(18, 0), '#3f7a30', { x: -16, y: 56, z: -6 }), 2, 33),
+      ]);
+    case 'moonrock':
+      return merged([
+        jitter(part(new THREE.DodecahedronGeometry(15, 0), '#9a9994', { y: 4, sx: 1.4, sy: 0.6 }), 3, 41),
+        jitter(part(new THREE.DodecahedronGeometry(7, 0), '#7f7e7a', { x: 18, y: 2, z: 6, sy: 0.6 }), 1.5, 42),
+      ]);
+    case 'dish':
+      return merged([
+        part(new THREE.CylinderGeometry(2.5, 4, 40, 6), '#c9ccd2', { y: 20 }),
+        part(new THREE.SphereGeometry(26, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2.6), '#e8eaee', { y: 46, rx: Math.PI + 0.7, sy: 0.5 }),
+        part(new THREE.CylinderGeometry(1, 1, 24, 4), '#8a8f96', { y: 52, z: 8, rx: -0.7 }),
+        part(new THREE.BoxGeometry(18, 8, 18), '#7d8188', { y: 4 }),
+      ]);
+    case 'tire':
+      return merged([part(new THREE.TorusGeometry(11, 5, 6, 12), '#232323', { y: 5, rx: Math.PI / 2 + 0.15 }), part(new THREE.TorusGeometry(11, 5, 6, 12), '#2a2a2a', { x: 4, y: 14, rx: Math.PI / 2 - 0.2 })]);
+    case 'barrel':
+      return merged([
+        part(new THREE.CylinderGeometry(9, 9, 26, 10), '#2f5f8a', { y: 13 }),
+        part(new THREE.CylinderGeometry(9.4, 9.4, 2, 10), '#244a6a', { y: 8 }),
+        part(new THREE.CylinderGeometry(9.4, 9.4, 2, 10), '#244a6a', { y: 19 }),
+        part(new THREE.CylinderGeometry(9, 9, 26, 10), '#9a4a24', { x: 20, y: 9, rz: Math.PI / 2, ry: 0.4 }),
+      ]);
+    case 'scrapcar': {
+      const body = '#7a3a2c';
+      return merged([
+        jitter(part(new THREE.BoxGeometry(70, 18, 34), body, { y: 15 }), 1.5, 51),
+        jitter(part(new THREE.BoxGeometry(38, 16, 30), shadeColor(body, 0.8), { x: -4, y: 31 }), 1.5, 52),
+        part(new THREE.CylinderGeometry(8, 8, 6, 8), '#1f1f1f', { x: -22, y: 7, z: 16, rx: Math.PI / 2 }),
+        part(new THREE.CylinderGeometry(8, 8, 6, 8), '#1f1f1f', { x: 24, y: 5, z: 16, rx: Math.PI / 2, rz: 0.3 }),
+        part(new THREE.BoxGeometry(30, 2, 28), '#2a2f36', { x: -4, y: 40 }),
+      ]);
+    }
+    case 'basalt': {
+      const bits: Part[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        const h = 20 + i * 9 + (i % 2) * 14;
+        bits.push(part(new THREE.CylinderGeometry(7, 7.5, h, 6), i % 2 ? '#3a3230' : '#2c2624', { x: -16 + i * 8, y: h / 2, z: (i % 2) * 6 }));
+      }
+      return merged(bits);
+    }
+    case 'charred': {
+      const wood = '#1f1a18';
+      return merged([
+        part(new THREE.CylinderGeometry(2, 4.4, 60, 6), wood, { y: 30, rz: -0.12 }),
+        part(new THREE.CylinderGeometry(1, 2, 26, 5), wood, { x: -8, y: 46, rz: 0.9 }),
+        part(new THREE.CylinderGeometry(0.8, 1.6, 20, 5), wood, { x: 7, y: 54, rz: -0.8 }),
+        part(new THREE.SphereGeometry(4, 6, 4), '#ff6a20', { x: 0, y: 2 }),
+      ]);
+    }
     case 'deadtree': {
       const wood = '#7d6b5b';
       return merged([
@@ -92,7 +163,13 @@ function build(kind: PropKind, art: MapArt): THREE.BufferGeometry {
 /** Small things that may sit just behind the battle line; tall ones stay further back so they never hide a tank. */
 const SMALL: Record<PropKind, boolean> = {
   cactus: false, shrub: true, rock: true, pine: false, snowrock: true, hoodoo: false, boulder: false, deadtree: false,
+  bush: true, flowers: true, roundtree: false, moonrock: true, dish: false, tire: true, barrel: true, scrapcar: false,
+  basalt: true, charred: false,
 };
+
+function shadeColor(hex: string, k: number): THREE.Color {
+  return new THREE.Color(hex).multiplyScalar(k);
+}
 
 /** Scatters the map's props around the battlefield. One instanced mesh (one draw call) per kind. */
 export function makeProps(ground: Ground, art: MapArt, quality: Quality): THREE.Group {
@@ -109,18 +186,34 @@ export function makeProps(ground: Ground, art: MapArt, quality: Quality): THREE.
     const count = Math.round((total * p.weight) / weightSum);
     if (count < 1) continue;
     const mesh = new THREE.InstancedMesh(build(p.kind, art), mat, count);
+    let placed = 0;
     for (let i = 0; i < count; i += 1) {
       const small = SMALL[p.kind];
       const near = small ? 1 - rnd() ** 0.7 : rnd() ** 1.4;
-      const z = small ? -PLAY_HALF_DEPTH - 22 - near * 420 : -260 - near * 1100;
-      const x = GROUND_X0 + 150 + rnd() * (GROUND_X1 - GROUND_X0 - 300);
+      // Floating islands are shallow: everything has to fit on them.
+      let z = ground.islands
+        ? -PLAY_HALF_DEPTH - (small ? 16 : 60) - rnd() * (small ? 200 : 170)
+        : small ? -PLAY_HALF_DEPTH - 22 - near * 420 : -260 - near * 1100;
+      let x = GROUND_X0 + 150 + rnd() * (GROUND_X1 - GROUND_X0 - 300);
+      if (!ground.hasGround(x, z) || ground.heightAt(x, z) < -2000) {
+        // Try again somewhere else, a few times, then give up on this one.
+        let ok = false;
+        for (let k = 0; k < 6 && !ok; k += 1) {
+          x = -300 + rnd() * (WORLD.width + 600);
+          z = -PLAY_HALF_DEPTH - 16 - rnd() * 200;
+          ok = ground.hasGround(x, z) && ground.heightAt(x, z) > -2000;
+        }
+        if (!ok) continue;
+      }
       const s = (small ? 0.55 + rnd() * 0.7 : 0.5 + rnd() * 0.45) * (1 + Math.max(0, -z - 500) / 1100);
       e.set((rnd() - 0.5) * 0.12, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.12);
       q.setFromEuler(e);
       m.compose(new THREE.Vector3(x, ground.heightAt(x, z) - 2 * s, z), q, new THREE.Vector3(s, s * (0.85 + rnd() * 0.3), s));
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, tint.setScalar(0.85 + rnd() * 0.25));
+      mesh.setMatrixAt(placed, m);
+      mesh.setColorAt(placed, tint.setScalar(0.85 + rnd() * 0.25));
+      placed += 1;
     }
+    mesh.count = placed;
     mesh.castShadow = quality.shadows;
     mesh.receiveShadow = quality.shadows;
     group.add(mesh);

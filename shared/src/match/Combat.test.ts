@@ -8,7 +8,7 @@ import { walkY } from '../gameRules/ballistics';
 import { applySettingsPatch, defaultSettings } from '../gameRules/lobby';
 import { generateTerrain } from '../gameRules/terrain';
 import {
-  barrelRotation, damageAt, launch, muzzlePoint, simulateShell, previewPath,
+  barrelRotation, damageAt, launch, mapGravity, muzzlePoint, simulateShell, previewPath,
 } from '../gameRules/ballistics';
 import { AIM_DRAG, applyAimDrag } from '../gameRules/aimDrag';
 import { parseClientMessage } from '../protocol/validate';
@@ -92,7 +92,7 @@ describe('firing', () => {
       const angle = me.facing === 1 ? 52 : 128;
       m.setAim('a', angle, 72);
       const from = muzzlePoint(m.init.terrain, me.x, me.facing, angle);
-      const expected = simulateShell(m.init.terrain, launch(from, angle, 72), 0, [], { dt: SHELL.step });
+      const expected = simulateShell(m.init.terrain, launch(from, angle, 72), 0, [], { dt: SHELL.step, gravity: mapGravity(mapId) });
       m.fire('a');
       let blast = null as null | { x: number; y: number };
       for (let i = 0; i < 30 * 20 && !blast; i += 1) { m.tick(1 / 30); blast = m.peek().blasts[0] ?? null; }

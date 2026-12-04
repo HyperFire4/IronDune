@@ -10,6 +10,18 @@ import './styles/lobby.css';
 import './styles/match.css';
 import App from './App';
 import { SessionProvider } from './state/session';
+import { audio } from './audio/engine';
+import { click } from './audio/sfx';
+import './audio/music';
+
+// Browsers only allow sound after the player touches the page. Every touch is a chance to start it.
+for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) {
+  window.addEventListener(ev, () => audio.unlock(), { capture: true, passive: true });
+}
+// A soft click for every button in the game.
+window.addEventListener('click', (e) => {
+  if ((e.target as Element | null)?.closest?.('button:not(:disabled), [role="radio"], [role="switch"]')) click();
+}, { capture: true, passive: true });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

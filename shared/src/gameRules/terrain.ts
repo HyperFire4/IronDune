@@ -1,5 +1,7 @@
-import { MATCH, WORLD } from '../constants';
+import { MAPS, MATCH, WORLD } from '../constants';
 import type { GameMode, MapId, TeamId } from '../types';
+import { layoutFor, spawnSafe } from './mapLayout';
+
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => {
@@ -7,10 +9,12 @@ const smooth = (v: number) => {
   return t * t * (3 - 2 * t);
 };
 const TAU = Math.PI * 2;
+const bump = (x: number, at: number, width: number) => Math.exp(-(((x - at) / width) ** 2));
 
 /**
- * Surface height (y grows downward) for any x, including the scenery outside the playable area.
+ * Solid ground height (y grows downward) for any x, including the scenery outside the playable area.
  * Hand-authored per map. Ramps are kept gentle enough for tanks to climb.
+ * Gaps (sky between islands, the river under the bridge) and buildings are not part of this: see mapLayout.
  */
 export function terrainProfile(mapId: MapId): (x: number) => number {
   const C = WORLD.width / 2;
@@ -22,15 +26,15 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
         50 * Math.sin((x * TAU) / 900 + 0.6) +
         22 * Math.sin((x * TAU) / 330 + 2.0) +
         7 * Math.sin((x * TAU) / 140) -
-        70 * Math.exp(-(((x - C * 0.55) / 170) ** 2)) -
-        70 * Math.exp(-(((x - C * 1.45) / 170) ** 2));
+        70 * bump(x, C * 0.55, 170) -
+        70 * bump(x, C * 1.45, 170);
     case 'snowfield':
       // A deep valley in the middle and a rise near each end.
       return (x) =>
         470 +
-        200 * Math.exp(-(((x - C) / (380 * (C / 1200))) ** 2)) -
-        60 * Math.exp(-(((x - C * 0.3) / 260) ** 2)) -
-        60 * Math.exp(-(((x - C * 1.7) / 260) ** 2)) +
+        200 * bump(x, C, 380 * (C / 1200)) -
+        60 * bump(x, C * 0.3, 260) -
+        60 * bump(x, C * 1.7, 260) +
         16 * Math.sin((x * TAU) / 260 + 1) +
         7 * Math.sin((x * TAU) / 110);
     case 'canyon':
@@ -46,14 +50,67 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
           2 * Math.sin(x * 0.11)
         );
       };
+    case 'islands':
+      // Island tops. Each island is a little higher toward the middle of the map; the centre one is a hill.
+      return (x) => {
+        const u = Math.abs(x - C) / C; // 0 middle .. 1 edges
+        return (
+          455 +
+          70 * u * u -
+          60 * bump(x, C, 140) +
+          14 * Math.sin((x * TAU) / 380 + 0.8) +
+          6 * Math.sin((x * TAU) / 150 + 2.1)
+        );
+      };
+    case 'moon':
+      // Grey plains pocked with craters: a bowl with a raised rim each.
+      return (x) => {
+        let y = 560 + 26 * Math.sin((x * TAU) / 1300 + 0.4) + 9 * Math.sin((x * TAU) / 420 + 1.3);
+        for (const [at, r, d] of MOON_CRATERS) {
+          const q = (x - at) / r;
+          y += d * Math.exp(-q * q * 2.2) - d * 0.45 * Math.exp(-((Math.abs(q) - 1.05) ** 2) * 9);
+        }
+        return y - 70 * bump(x, C * 0.5, 260) - 70 * bump(x, C * 1.5, 260);
+      };
+    case 'junkyard':
+      // City ground: flat lots with junk heaps, dropping to a riverbank in the middle.
+      return (x) =>
+        600 +
+        8 * Math.sin((x * TAU) / 520 + 0.3) +
+        4 * Math.sin((x * TAU) / 170) -
+        38 * bump(x, 380, 70) -
+        30 * bump(x, 1020, 60) -
+        30 * bump(x, 2580, 60) -
+        38 * bump(x, 3220, 70) -
+        20 * bump(x, 1560, 90) -
+        20 * bump(x, 2040, 90);
+    case 'volcano':
+      // The cone in the middle, lava basins either side, rocky ground toward the edges.
+      return (x) => {
+        const u = Math.abs(x - C);
+        // Crater bowl at the summit, a long cone down to the plain, a lava basin each side.
+        const cone = u < 90 ? 230 + 50 * (1 - (u / 90) ** 2) : 230 + 370 * smooth((u - 90) / 700);
+        return (
+          cone +
+          110 * bump(u, 930, 110) -
+          35 * smooth((u - 1150) / 300) +
+          7 * Math.sin((x * TAU) / 230 + 1.7) +
+          4 * Math.sin((x * TAU) / 97)
+        );
+      };
   }
 }
 
-/** Integer-x heightmap for the playable width. Index = x. */
+/** Moon craters: where, how wide, how deep. */
+const MOON_CRATERS: readonly [number, number, number][] = [
+  [420, 120, 40], [1150, 170, 55], [1800, 110, 38], [2470, 170, 55], [3200, 120, 40], [2950, 60, 18], [660, 60, 18],
+];
+
+/** Integer-x heightmap for the playable width. Index = x. Gaps are VOID_Y, buildings and bridges stand on top. */
 export function generateTerrain(mapId: MapId): number[] {
-  const f = terrainProfile(mapId);
+  const layout = layoutFor(mapId);
   const out: number[] = [];
-  for (let x = 0; x <= WORLD.width; x += 1) out.push(Math.round(f(x) * 10) / 10);
+  for (let x = 0; x <= WORLD.width; x += 1) out.push(Math.round(layout.initial(x) * 10) / 10);
   return out;
 }
 
@@ -70,16 +127,27 @@ export function surfaceSlope(terrain: readonly number[], x: number, span = 8): n
   return (surfaceY(terrain, x + span) - surfaceY(terrain, x - span)) / (span * 2);
 }
 
-/** Tilt for a tank resting on the ground at x, in radians. */
+/**
+ * Tilt for a tank resting on the ground at x, in radians. A side that hangs over a gap is ignored,
+ * so a tank at the very edge of an island sits level instead of tipping into the sky.
+ */
 export function surfaceAngle(terrain: readonly number[], x: number): number {
-  return Math.atan2(surfaceY(terrain, x + 14) - surfaceY(terrain, x - 14), 28);
+  const mid = surfaceY(terrain, x);
+  let a = surfaceY(terrain, x - 14);
+  let b = surfaceY(terrain, x + 14);
+  if (a - mid > 120) a = mid;
+  if (b - mid > 120) b = mid;
+  return Math.atan2(b - a, 28);
 }
 
-function flatSpot(terrain: readonly number[], x: number, lo: number, hi: number): number {
+function flatSpot(terrain: readonly number[], mapId: MapId, x: number, lo: number, hi: number): number {
+  const ok = (sx: number) => sx >= lo && sx <= hi && spawnSafe(mapId, terrain, sx);
   for (let d = 0; d <= 60; d += 2) {
-    for (const sx of [x + d, x - d]) {
-      if (sx >= lo && sx <= hi && Math.abs(surfaceSlope(terrain, sx, 14)) < 0.3) return sx;
-    }
+    for (const sx of [x + d, x - d]) if (ok(sx) && Math.abs(surfaceSlope(terrain, sx, 14)) < 0.3) return sx;
+  }
+  // Fun maps: look further for safe ground (not over a gap, on a roof or in lava).
+  for (let d = 0; d <= 700; d += 4) {
+    for (const sx of [x + d, x - d]) if (ok(sx) && Math.abs(surfaceSlope(terrain, sx, 14)) < 0.45) return sx;
   }
   return Math.min(hi, Math.max(lo, x));
 }
@@ -92,17 +160,27 @@ export function spawnPositions(
   terrain: readonly number[],
   teams: readonly (TeamId | null)[],
   mode: GameMode,
+  mapId: MapId = 'desert',
 ): number[] {
   const W = WORLD.width;
   const gap = MATCH.tankSpacing + 6;
   const placed: number[] = [];
   const out: number[] = new Array(teams.length).fill(0);
+  const lo = MATCH.edgeMargin + 10;
+  const hi = W - MATCH.edgeMargin - 10;
 
   const spread = (idx: number[], from: number, to: number) => {
+    const sign = from < W / 2 ? 1 : -1;
     idx.forEach((playerIdx, k) => {
       const want = idx.length === 1 ? (from + to) / 2 : from + ((to - from) * k) / (idx.length - 1);
-      let x = flatSpot(terrain, want, MATCH.edgeMargin + 10, W - MATCH.edgeMargin - 10);
-      while (placed.some((p) => Math.abs(p - x) < gap)) x += from < W / 2 ? gap / 2 : -gap / 2;
+      let x = flatSpot(terrain, mapId, want, lo, hi);
+      for (let tries = 0; tries < 200 && placed.some((p) => Math.abs(p - x) < gap); tries += 1) {
+        // Slide along until clear, skipping anything unsafe; turn back at the edge.
+        let nx = x + (sign * gap) / 2;
+        if (nx < lo || nx > hi) nx = x - (sign * gap) / 2;
+        x = nx;
+        if (!spawnSafe(mapId, terrain, x)) x = flatSpot(terrain, mapId, x + (sign * gap) / 2, lo, hi);
+      }
       placed.push(x);
       out[playerIdx] = x;
     });
@@ -115,4 +193,11 @@ export function spawnPositions(
     spread(teams.map((_, i) => i), 150, W - 150);
   }
   return out;
+}
+
+/** Wind for a turn: the map scales it (the moon has none). */
+export function mapWind(mapId: MapId, random: () => number): number {
+  const k = MAPS[mapId].rules.wind;
+  if (k <= 0) return 0;
+  return Math.round((random() * 2 - 1) * MATCH.windMax * k);
 }

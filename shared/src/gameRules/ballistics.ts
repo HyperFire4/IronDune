@@ -1,5 +1,5 @@
-import { AIM, AMMO, BOUNCE, MATCH, SHELL, TANK, WORLD, type AmmoSpec } from '../constants';
-import type { TankState } from '../types';
+import { AIM, AMMO, BOUNCE, MAPS, MATCH, SHELL, TANK, WORLD, type AmmoSpec } from '../constants';
+import type { MapId, TankState } from '../types';
 import { surfaceAngle, surfaceY } from './terrain';
 
 export interface Vec { x: number; y: number }
@@ -8,6 +8,9 @@ export interface Projectile extends Vec { vx: number; vy: number }
 
 /** A circle that stops shells. */
 export interface Target extends Vec { r: number }
+
+/** Shell gravity on a map (the moon's is low). */
+export const mapGravity = (mapId: MapId): number => SHELL.gravity * MAPS[mapId].rules.gravity;
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const rad = (deg: number) => (deg * Math.PI) / 180;
@@ -72,9 +75,9 @@ export function launch(from: Vec, angle: number, power: number): Projectile {
 }
 
 /** One physics step (semi-implicit Euler). Mutates and returns p. */
-export function stepShell<P extends Projectile>(p: P, wind: number, dt: number = SHELL.step): P {
+export function stepShell<P extends Projectile>(p: P, wind: number, dt: number = SHELL.step, gravity: number = SHELL.gravity): P {
   p.vx += wind * SHELL.windAccel * dt;
-  p.vy += SHELL.gravity * dt;
+  p.vy += gravity * dt;
   p.x += p.vx * dt;
   p.y += p.vy * dt;
   return p;
@@ -127,16 +130,17 @@ export function simulateShell(
   start: Projectile,
   wind: number,
   targets: readonly Target[],
-  opts: { dt?: number; skipIndex?: number; maxTime?: number; bounces?: number } = {},
+  opts: { dt?: number; skipIndex?: number; maxTime?: number; bounces?: number; gravity?: number } = {},
 ): Impact {
   const dt = opts.dt ?? SHELL.step;
+  const g = opts.gravity ?? SHELL.gravity;
   let bounces = opts.bounces ?? 0;
   const maxTime = opts.maxTime ?? SHELL.maxFlightTime;
   const p: Projectile = { ...start };
   let t = 0;
   while (t < maxTime) {
     const prev = { x: p.x, y: p.y };
-    stepShell(p, wind, dt);
+    stepShell(p, wind, dt, g);
     t += dt;
     if (outOfBounds(p)) return { kind: 'gone', x: p.x, y: p.y, targetIndex: -1, time: t };
     for (let i = 0; i < targets.length; i += 1) {
@@ -173,12 +177,13 @@ export function previewPath(
   wind: number,
   seconds: number,
   every = 0.06,
+  gravity: number = SHELL.gravity,
 ): Vec[] {
   const p = launch(from, angle, power);
   const out: Vec[] = [];
   let acc = 0;
   for (let t = 0; t < seconds; t += SHELL.step) {
-    stepShell(p, wind);
+    stepShell(p, wind, SHELL.step, gravity);
     acc += SHELL.step;
     if (outOfBounds(p) || (p.x >= 0 && p.x <= WORLD.width && p.y >= walkY(terrain, p.x))) break;
     if (acc >= every) {

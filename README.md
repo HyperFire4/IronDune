@@ -182,3 +182,31 @@ Settings. The home screen also pings the server's `/health`, which wakes a sleep
 streaks (`streaks.ts`), fire-lit smoke and a lingering plume, a dirt geyser, smoking debris, ground fires after
 firestorm, nuke and kills, a mushroom cloud for the nuke, ammunition cook-off and a turret blown off on a kill.
 Low graphics uses about half the particles with the same shapes.
+
+## Phase 9: fun maps, sound, finished backgrounds
+
+**Four new fun maps** (marked "Fun" in the lobby). Their rules live in `shared/src/constants/maps.ts` (`MAPS[id].rules`)
+and their shapes in `shared/src/gameRules/mapLayout.ts`. They work the same online and against the bot.
+
+| Map | What is different |
+| --- | --- |
+| Sky Islands | Floating islands with open sky between them. Shells fly through the gaps. Two rope bridges can be shot away. Blasts knock tanks sideways, and a tank pushed off an edge falls (counts as a kill). |
+| Moon Base | Low gravity (0.42) and no wind. Shells fly much further and the aim line shows it. |
+| Junkyard City | Tall buildings and a steel bridge over a river. Buildings and the bridge take hits and collapse. Blasts knock tanks sideways; the river is a drop. |
+| Volcano | Every 4 turns the volcano erupts: lava bombs rain down and build new mounds, and the lava rises. A tank that starts its turn in lava takes 15 damage. |
+
+The bot knows the new rules: it aims with the map's gravity, drives out of lava and backs away from edges on maps with knockback.
+Tests: `shared/src/match/FunMaps.test.ts`.
+
+**Backgrounds.** Every battlefield now has layered distant ranges in the haze, a horizon glow, stars or high cloud
+where they fit, its own landmarks (stone arch and ruins, frozen falls and an observatory, rock spires, floating
+islands over a cloud sea, the Earth and a moon base, a city skyline with cranes and smokestacks, a smoking volcano)
+and its own weather. Code: `client/src/terrain/scenery.ts`, `mapArt.ts`, `render/sky.ts`, `weather.ts`.
+Buildings, bridges and lava: `terrain/structures.ts`, `terrain/lava.ts`.
+
+**Sound.** Everything is made live from oscillators and noise, so there are no audio files and nothing to license.
+`client/src/audio/engine.ts` (mixer, limiter, reverb), `sfx.ts` (cannon, explosions by size, nuke, bounce, armour hits,
+engine, collapse, eruption, lava, falls, turn chime, timer ticks, victory and defeat), `music.ts` (a small sequencer:
+each map and the menu has its own key, tempo, instruments and drums, and writes a new melody every few bars).
+Sound starts on the first tap or click (browsers require it). Settings and the match menu have Master, Music and
+Effects sliders and a Mute switch; the speaker button in the battle corner mutes quickly. The home screen battle is silent.

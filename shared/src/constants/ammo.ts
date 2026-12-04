@@ -14,7 +14,10 @@ export type AmmoId =
   | 'prong'
   | 'bomblet'
   | 'ember'
-  | 'airbomb';
+  | 'airbomb'
+  // hazards, fired by the map itself
+  | 'lavabomb'
+  | 'burn';
 
 /** What happens to a shell besides flying and exploding. Each is optional. */
 export interface AmmoBehaviour {
@@ -44,7 +47,7 @@ export interface AmmoSpec {
   /**
    * The hole a ground hit leaves, in world units: how wide it is (radius) and how deep at the centre (depth).
    * Keep depth about half the radius or less so tanks can still climb out (see MATCH.maxClimb).
-   * A radius of 0 digs nothing.
+   * A radius of 0 digs nothing. A negative depth builds a mound.
    */
   crater: { radius: number; depth: number };
   /** How the shell looks in flight. Pure presentation: size multiplier and colour. */
@@ -129,6 +132,19 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     crater: { radius: 70, depth: 36 },
     look: { size: 0.95, tint: 0xff4b4b },
   },
+  lavabomb: {
+    id: 'lavabomb', name: 'Lava bomb', blurb: '', selectable: false,
+    damage: 22, coreRadius: 20, blastRadius: 64,
+    // Builds a heap of cooling rock where it lands instead of digging a hole.
+    crater: { radius: 70, depth: -30 },
+    look: { size: 1.4, tint: 0xff5a1a },
+  },
+  burn: {
+    id: 'burn', name: 'Lava', blurb: '', selectable: false,
+    damage: 0, coreRadius: 0, blastRadius: 0,
+    crater: { radius: 0, depth: 0 },
+    look: { size: 0, tint: 0xff5a1a },
+  },
 };
 
 export const AMMO_IDS = Object.keys(AMMO) as AmmoId[];
@@ -151,6 +167,8 @@ export const AMMO_STOCK: Partial<Record<AmmoId, number>> = {
 
 /** Bouncing: how much speed survives each bounce. */
 export const BOUNCE = { keepVy: 0.55, keepVx: 0.8 } as const;
+/** Who owns shells and blasts that come from the map itself (eruptions, lava). */
+export const HAZARD_OWNER = '~map';
 /** Airstrike bombs start this high (world y, up is negative) and this fast downwards. */
 export const AIRSTRIKE = { startY: -160, stagger: 70, speed: 240 } as const;
 

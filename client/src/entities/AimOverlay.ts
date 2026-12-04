@@ -25,6 +25,8 @@ export interface AimFrame {
   draft: { angle: number; power: number } | null;
   dragging: boolean;
   wind: number;
+  /** Shell gravity on this map (low on the moon). */
+  gravity: number;
   terrain: number[];
   project: Project;
   width: number;
@@ -157,7 +159,7 @@ export class AimOverlay {
 
   /** The first moments of the shell's path, as dots that drift along it. */
   private drawPreview(f: AimFrame, muzzle: { x: number; y: number }, angle: number, vis: number): void {
-    const pts = previewPath(f.terrain, muzzle, angle, this.powerShown, f.wind, 0.9, 0.05);
+    const pts = previewPath(f.terrain, muzzle, angle, this.powerShown, f.wind, 0.9, 0.05, f.gravity);
     if (pts.length < 2) return;
     const c = this.ctx;
     const phase = (f.time * 0.0016) % 1;

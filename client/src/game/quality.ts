@@ -75,17 +75,17 @@ const slowDevice = (): boolean => {
 };
 
 /**
- * Auto: Low on touch devices with few cores or little memory (or that already struggled on High
- * this visit), High everywhere else. Phones on High draw at most 1.5 pixels per screen pixel.
+ * Auto: Low on phones and tablets (touch screens), and on any device that already struggled on High
+ * this visit; High on computers. Phones can still choose High in Settings, where they draw at most
+ * 1.5 pixels per screen pixel. (Phase 8.1: phones used to start on High and drop to Low after a few
+ * slow seconds, which looked like a laggy start and a sudden "refresh".)
  */
 export function resolveQuality(setting: GraphicsQuality): Quality {
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   let level: 'high' | 'low';
   if (setting === 'high' || setting === 'low') level = setting;
   else {
-    const cores = navigator.hardwareConcurrency ?? 8;
-    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
-    level = slowDevice() || (coarse && (cores <= 4 || memory <= 4)) ? 'low' : 'high';
+    level = slowDevice() || coarse ? 'low' : 'high';
   }
   const q = QUALITY[level];
   return { ...q, auto: setting === 'auto', pixelRatio: coarse && level === 'high' ? 1.5 : q.pixelRatio };

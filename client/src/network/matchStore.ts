@@ -50,6 +50,7 @@ export class MatchStore {
       // A different match id means a rematch: that replaces everything and the battlefield is rebuilt.
       for (let i = 0; i < init.terrain.length; i += 1) cur.terrain[i] = init.terrain[i]!;
       cur.terrainVersion = init.terrainVersion;
+      cur.wrecked = [...(init.wrecked ?? [])];
       this.addDirty({ from: 0, to: cur.terrain.length - 1 });
     } else {
       this.initData = init;
