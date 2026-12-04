@@ -185,3 +185,53 @@
 @media (max-width: 560px) {
   .results__table th:nth-child(4), .results__table td:nth-child(4), .results__table th:nth-child(5), .results__table td:nth-child(5) { display: none; }
 }
+
+/* ---------- Phase 6: ammo picker ---------- */
+.hud__fireRow { display: flex; gap: 10px; align-items: stretch; }
+.ammo { position: relative; display: flex; }
+.ammo-icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ammo__btn { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 8px; align-items: center; min-width: 112px; min-height: 64px; padding: 6px 12px; border: 0; background: rgba(28,35,38,0.92); color: var(--paper); box-shadow: inset 0 0 0 2px var(--steel-500); cursor: pointer; clip-path: var(--plate-clip); }
+.ammo__btn .ammo-icon { grid-row: span 2; width: 30px; height: 30px; color: var(--amber-hi); }
+.ammo__btn .ammo__name { font-weight: 700; font-size: 17px; text-align: left; line-height: 1.05; }
+.ammo__btn .ammo__count { font-family: var(--font-display); font-size: 18px; color: var(--amber-hi); text-align: left; line-height: 1; }
+.ammo__btn[data-special='true'] { box-shadow: inset 0 0 0 2px var(--amber); }
+.ammo__btn:disabled { opacity: 0.45; cursor: default; }
+.ammo__btn:active:not(:disabled) { transform: scale(0.96); }
+.ammo__scrim { position: fixed; inset: 0; background: transparent; border: 0; padding: 0; z-index: 40; cursor: default; }
+.ammo__tray { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 41; display: grid; grid-template-columns: repeat(7, 78px); gap: 6px; padding: 10px !important; animation: fire-in 0.16s ease-out both; }
+.ammo__chip { display: grid; justify-items: center; gap: 3px; padding: 8px 4px 6px; min-height: 78px; border: 0; background: rgba(18,21,15,0.75); color: var(--paper); box-shadow: inset 0 0 0 1px var(--steel-700); cursor: pointer; }
+.ammo__chip .ammo-icon { width: 28px; height: 28px; color: var(--amber-hi); }
+.ammo__chip .ammo__name { font-size: 14px; font-weight: 700; line-height: 1.05; text-align: center; }
+.ammo__chip .ammo__count { font-family: var(--font-display); font-size: 16px; color: var(--amber-hi); }
+.ammo__chip[aria-selected='true'] { background: var(--amber); color: var(--ink); box-shadow: none; }
+.ammo__chip[aria-selected='true'] .ammo-icon, .ammo__chip[aria-selected='true'] .ammo__count { color: var(--ink); }
+.ammo__chip:disabled { opacity: 0.35; cursor: default; }
+.ammo__chip:active:not(:disabled) { transform: scale(0.95); }
+.ammo__blurb { grid-column: 1 / -1; margin: 2px 2px 0; font-size: 15px; color: var(--steel-300); }
+
+/* ---------- Phase 6: touch feel ---------- */
+/* No double-tap zoom and no tap delay on anything you press during a match. */
+.hud button, .hud .btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.pad__btn { touch-action: none; }
+.pad__btn[data-held='true'] { background: var(--amber); color: var(--ink); transform: scale(0.95); }
+
+@media (hover: none), (max-width: 760px) {
+  .ammo__btn { min-width: 92px; min-height: 56px; padding: 4px 9px; column-gap: 6px; }
+  .ammo__btn .ammo-icon { width: 24px; height: 24px; }
+  .ammo__btn .ammo__name { font-size: 14px; }
+  .ammo__btn .ammo__count { font-size: 16px; }
+  .ammo__tray { grid-template-columns: repeat(4, 70px); gap: 5px; padding: 8px !important; }
+  .ammo__chip { min-height: 66px; padding: 6px 2px 4px; }
+  .ammo__chip .ammo__name { font-size: 12px; }
+  .ammo__blurb { font-size: 13px; }
+  .hud__actions { gap: 8px; }
+  /* Bigger zoom buttons: easier to hit with a thumb. */
+  .zoom button { min-width: 48px; height: 48px; }
+}
+@media (max-height: 420px) {
+  /* Short landscape phones: let the tray use the width instead of the height. */
+  .ammo__tray { grid-template-columns: repeat(7, 62px); }
+  .ammo__blurb { display: none; }
+}
+/* The desktop hint sits at the top now, clear of the wider Fire / ammo row. */
+.hud__hint { top: 16px; bottom: auto; max-width: min(46vw, 640px); }

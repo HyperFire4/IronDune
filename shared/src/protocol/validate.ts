@@ -1,5 +1,5 @@
 import { sanitizeSettingsPatch } from '../gameRules/lobby';
-import { TEAM_IDS } from '../constants';
+import { TEAM_IDS, isPlayerAmmo } from '../constants';
 import type { TeamId } from '../types';
 import type { ClientMessage } from './messages';
 
@@ -33,10 +33,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'startMatch':
     case 'returnToLobby':
     case 'rematch':
-    case 'fire':
     case 'resync':
     case 'endTurn':
       return { type: raw.type };
+    case 'fire':
+      return isPlayerAmmo(raw.ammo) ? { type: 'fire', ammo: raw.ammo } : { type: 'fire' };
     case 'input':
       return raw.move === -1 || raw.move === 0 || raw.move === 1 ? { type: 'input', move: raw.move } : null;
     case 'aim':

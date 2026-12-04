@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { SHELL, stepShell, walkY, type ShellState } from '@irondune/shared';
+import { AMMO, SHELL, WORLD, stepShell, walkY, type ShellState } from '@irondune/shared';
 
 const DEPTH = 23;
 
@@ -22,17 +22,20 @@ export class ShellView {
     this.x = s.x;
     this.y = s.y;
     this.shadow = scene.add.image(s.x, 0, 'tank-shadow').setDepth(13).setAlpha(0.4);
+    // Each ammo has its own size and glow colour (AMMO[...].look), so you can tell them apart in the air.
+    const look = AMMO[s.ammo]?.look ?? AMMO.standard.look;
     this.glow = scene.add.image(s.x, s.y, 'fx-soft').setDepth(DEPTH - 1).setBlendMode(Phaser.BlendModes.ADD)
-      .setTint(0xffc46b).setScale(0.55).setAlpha(0.7);
-    this.sprite = scene.add.image(s.x, s.y, 'shell').setDepth(DEPTH).setDisplaySize(24, 9);
+      .setTint(look.tint).setScale(0.55 * look.size).setAlpha(0.75);
+    this.sprite = scene.add.image(s.x, s.y, 'shell').setDepth(DEPTH).setDisplaySize(24 * look.size, 9 * look.size);
+    if (s.ammo !== 'standard') this.sprite.setTint(look.tint);
     this.trail = scene.add
       .particles(0, 0, 'fx-soft', {
         lifespan: 620,
         frequency: 22,
         speed: 0,
-        scale: { start: 0.34, end: 0.05 },
+        scale: { start: 0.34 * look.size, end: 0.05 },
         alpha: { start: 0.5, end: 0 },
-        tint: 0xd9cfb8,
+        tint: s.ammo === 'ember' || s.ammo === 'firestorm' ? 0xff8a3b : 0xd9cfb8,
         follow: this.sprite,
       } as Phaser.Types.GameObjects.Particles.ParticleEmitterConfig)
       .setDepth(DEPTH - 2);
@@ -46,6 +49,11 @@ export class ShellView {
       const d = Math.min(SHELL.step, left);
       stepShell(p, wind, d);
       left -= d;
+      // Never guess past the ground: the server will say when and where it burst.
+      if (p.x >= 0 && p.x <= WORLD.width && p.y >= walkY(this.terrain, p.x)) {
+        p.y = walkY(this.terrain, p.x);
+        break;
+      }
     }
     const k = Math.min(1, dt * 26);
     this.x += (p.x - this.x) * k;
@@ -54,7 +62,7 @@ export class ShellView {
     this.sprite.setPosition(this.x, this.y).setRotation(this.angle);
     this.glow.setPosition(this.x, this.y);
 
-    const gx = Math.min(1600, Math.max(0, this.x));
+    const gx = Math.min(WORLD.width, Math.max(0, this.x));
     const ground = walkY(this.terrain, gx);
     const alt = Math.max(0, ground - this.y);
     const size = Math.max(0.25, 1 - alt / 800);

@@ -28,7 +28,7 @@ export const MAPS: Record<MapId, { name: string; blurb: string }> = {
 };
 
 export const AMMO_PRESETS: Record<AmmoPreset, { name: string; blurb: string }> = {
-  standard: { name: 'Standard', blurb: 'Specials are limited: 1 nuke, 3 cluster, 2 airstrikes.' },
+  standard: { name: 'Standard', blurb: 'Specials are limited: 3 trident, 3 cluster, 3 bouncer, 2 firestorm, 2 airstrike, 1 nuke.' },
   abundant: { name: 'Abundant', blurb: 'Double the specials. Good for chaos and testing.' },
 };
 

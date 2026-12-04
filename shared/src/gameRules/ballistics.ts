@@ -1,4 +1,4 @@
-import { AIM, AMMO, MATCH, SHELL, TANK, WORLD, type AmmoSpec } from '../constants';
+import { AIM, AMMO, BOUNCE, MATCH, SHELL, TANK, WORLD, type AmmoSpec } from '../constants';
 import type { TankState } from '../types';
 import { surfaceAngle, surfaceY } from './terrain';
 
@@ -97,6 +97,22 @@ export function groundCrossing(terrain: readonly number[], a: Vec, b: Vec): Vec 
   return { x, y: walkY(terrain, x) };
 }
 
+/** Slower than this (units/s, straight down) and a bouncing shell stops bouncing and explodes. */
+const MIN_BOUNCE_SPEED = 70;
+
+/**
+ * Bounces a shell that has just reached the ground at `at`. Returns false when it is too slow to
+ * bounce, so it should explode instead. Server and planner both use this.
+ */
+export function bounceShell(p: Projectile, at: Vec): boolean {
+  if (Math.abs(p.vy) * BOUNCE.keepVy < MIN_BOUNCE_SPEED) return false;
+  p.x = at.x;
+  p.y = at.y - 1;
+  p.vy = -Math.abs(p.vy) * BOUNCE.keepVy;
+  p.vx *= BOUNCE.keepVx;
+  return true;
+}
+
 export type Impact =
   | { kind: 'ground' | 'tank'; x: number; y: number; targetIndex: number; time: number }
   | { kind: 'gone'; x: number; y: number; targetIndex: -1; time: number };
@@ -111,9 +127,10 @@ export function simulateShell(
   start: Projectile,
   wind: number,
   targets: readonly Target[],
-  opts: { dt?: number; skipIndex?: number; maxTime?: number } = {},
+  opts: { dt?: number; skipIndex?: number; maxTime?: number; bounces?: number } = {},
 ): Impact {
   const dt = opts.dt ?? SHELL.step;
+  let bounces = opts.bounces ?? 0;
   const maxTime = opts.maxTime ?? SHELL.maxFlightTime;
   const p: Projectile = { ...start };
   let t = 0;
@@ -129,6 +146,10 @@ export function simulateShell(
     }
     if (p.x >= 0 && p.x <= WORLD.width && p.y >= walkY(terrain, p.x)) {
       const c = groundCrossing(terrain, prev, p);
+      if (bounces > 0 && bounceShell(p, c)) {
+        bounces -= 1;
+        continue;
+      }
       return { kind: 'ground', x: c.x, y: c.y, targetIndex: -1, time: t };
     }
   }
@@ -137,7 +158,7 @@ export function simulateShell(
 
 /** Damage for a tank whose centre is `distance` from the blast. */
 export function damageAt(distance: number, ammo: AmmoSpec = AMMO.standard): number {
-  if (distance >= ammo.blastRadius) return 0;
+  if (ammo.damage <= 0 || distance >= ammo.blastRadius) return 0;
   if (distance <= ammo.coreRadius) return ammo.damage;
   const k = 1 - (distance - ammo.coreRadius) / (ammo.blastRadius - ammo.coreRadius);
   return Math.max(1, Math.round(ammo.damage * k));

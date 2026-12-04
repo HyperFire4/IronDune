@@ -13,20 +13,35 @@ const TAU = Math.PI * 2;
  * Hand-authored per map. Ramps are kept gentle enough for tanks to climb.
  */
 export function terrainProfile(mapId: MapId): (x: number) => number {
+  const C = WORLD.width / 2;
   switch (mapId) {
     case 'desert':
+      // Long rolling dunes, with one bigger dune ridge on each side to hide behind.
       return (x) =>
-        560 + 50 * Math.sin((x * TAU) / 900 + 0.6) + 22 * Math.sin((x * TAU) / 330 + 2.0) + 7 * Math.sin((x * TAU) / 140);
+        560 +
+        50 * Math.sin((x * TAU) / 900 + 0.6) +
+        22 * Math.sin((x * TAU) / 330 + 2.0) +
+        7 * Math.sin((x * TAU) / 140) -
+        70 * Math.exp(-(((x - C * 0.55) / 170) ** 2)) -
+        70 * Math.exp(-(((x - C * 1.45) / 170) ** 2));
     case 'snowfield':
+      // A deep valley in the middle and a rise near each end.
       return (x) =>
-        470 + 190 * Math.exp(-(((x - WORLD.width / 2) / 260) ** 2)) + 16 * Math.sin((x * TAU) / 260 + 1) + 7 * Math.sin((x * TAU) / 110);
+        470 +
+        200 * Math.exp(-(((x - C) / 380) ** 2)) -
+        60 * Math.exp(-(((x - C * 0.3) / 220) ** 2)) -
+        60 * Math.exp(-(((x - C * 1.7) / 220) ** 2)) +
+        16 * Math.sin((x * TAU) / 260 + 1) +
+        7 * Math.sin((x * TAU) / 110);
     case 'canyon':
       return (x) => {
-        const u = Math.abs(x - WORLD.width / 2);
+        // Gorge floor in the middle, a ledge, then a high plateau on each side.
+        const u = Math.abs(x - C);
+        const k = C / 800; // the shape was first drawn for a map 1600 wide
         return (
           700 +
-          (560 - 700) * smooth((u - 100) / 200) +
-          (430 - 560) * smooth((u - 420) / 200) +
+          (560 - 700) * smooth((u - 150 * k) / (200 * k)) +
+          (430 - 560) * smooth((u - 430 * k) / (200 * k)) +
           3 * Math.sin(x * 0.045) +
           2 * Math.sin(x * 0.11)
         );
@@ -94,10 +109,10 @@ export function spawnPositions(
   };
 
   if (mode === 'team') {
-    spread(teams.flatMap((t, i) => (t === 'blue' ? [i] : [])), 70, 560);
-    spread(teams.flatMap((t, i) => (t === 'red' ? [i] : [])).reverse(), W - 70, W - 560);
+    spread(teams.flatMap((t, i) => (t === 'blue' ? [i] : [])), 90, W * 0.3);
+    spread(teams.flatMap((t, i) => (t === 'red' ? [i] : [])).reverse(), W - 90, W * 0.7);
   } else {
-    spread(teams.map((_, i) => i), 110, W - 110);
+    spread(teams.map((_, i) => i), 150, W - 150);
   }
   return out;
 }

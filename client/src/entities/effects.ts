@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { walkY } from '@irondune/shared';
+import { AMMO, WORLD, walkY, type AmmoId } from '@irondune/shared';
 import { hexToNumber } from '../game/colors';
 import type { MapArt } from '../terrain/mapArt';
 import { makeTexture } from './tankTextures';
@@ -106,9 +106,10 @@ export class Effects {
    * `craterRadius` is 0 when the blast dug nothing. The dirt thrown up grows with the hole,
    * so a nuke throws a lot more than a shell.
    */
-  explosion(x: number, y: number, radius: number, big: boolean, craterRadius = 0): void {
+  explosion(x: number, y: number, radius: number, big: boolean, craterRadius = 0, ammo: AmmoId = 'standard'): void {
     const s = this.scene;
-    const groundY = walkY(this.terrain, Math.min(1600, Math.max(0, x)));
+    const tint = ammo === 'standard' ? 0xffe3a0 : AMMO[ammo].look.tint;
+    const groundY = walkY(this.terrain, Math.min(WORLD.width, Math.max(0, x)));
     const k = big ? 2 : 1;
     const size = Math.max(0.6, radius / 76); // 1 for a standard shell
 
@@ -120,13 +121,33 @@ export class Effects {
     });
 
     const flash = s.add.image(x, y, 'fx-soft').setDepth(FX_DEPTH + 2).setBlendMode(Phaser.BlendModes.ADD)
-      .setTint(0xffe3a0).setScale((radius / 28) * k);
+      .setTint(tint).setScale((radius / 28) * k);
     s.tweens.add({ targets: flash, scale: flash.scale * 1.5, alpha: 0, duration: 190, onComplete: () => flash.destroy() });
 
     this.fire.explode(Math.round((14 + radius / 4) * k), x, y);
     this.embers.explode(Math.round(12 * k * Math.sqrt(size)), x, y);
     this.chunks.explode(Math.round((9 + craterRadius / 5) * k), x, groundY);
     this.smoke.explode(Math.round(7 * k * Math.sqrt(size)), x, y);
+  }
+
+  /** An airstrike marker: a red smoke flare where the bombs will fall. */
+  flare(x: number, y: number): void {
+    const s = this.scene;
+    const groundY = walkY(this.terrain, Math.min(WORLD.width, Math.max(0, x)));
+    const e = s.add
+      .particles(x, groundY - 4, 'fx-soft', {
+        lifespan: { min: 900, max: 1500 },
+        frequency: 40,
+        speedY: { min: -90, max: -50 },
+        speedX: { min: -14, max: 14 },
+        scale: { start: 0.35, end: 1.3 },
+        alpha: { start: 0.75, end: 0 },
+        tint: 0xd0402f,
+      })
+      .setDepth(FX_DEPTH);
+    s.time.delayedCall(1400, () => e.stop());
+    s.time.delayedCall(3000, () => e.destroy());
+    this.popup(x, groundY - 40, 'INCOMING', '#ff8a73', 20);
   }
 
   /** A burst of paper from the winner. Created, fired and cleaned up in one go. */

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { AIM, clamp, facingForAngle, type ClientMessage, type MatchSnapshot } from '@irondune/shared';
+import { AIM, clamp, facingForAngle, isPlayerAmmo, type AmmoId, type ClientMessage, type MatchSnapshot } from '@irondune/shared';
 
 export interface AimDraft {
   angle: number;
@@ -19,6 +19,9 @@ const EDIT_GRACE_MS = 450;
  */
 class AimControl {
   private draft: AimDraft | null = null;
+  /** The ammo picked for the next shot. Stays picked between turns until it runs out. */
+  private ammo: AmmoId = 'standard';
+  private stock: Partial<Record<AmmoId, number>> = {};
   private turn = -1;
   private editedAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -26,6 +29,18 @@ class AimControl {
   private readonly listeners = new Set<Listener>();
 
   getDraft = (): AimDraft | null => this.draft;
+  getAmmo = (): AmmoId => this.ammo;
+
+  /** How many of an ammo the local player has left. Standard is unlimited. */
+  left(id: AmmoId): number {
+    return id === 'standard' ? Infinity : this.stock[id] ?? 0;
+  }
+
+  selectAmmo(id: AmmoId): void {
+    if (!isPlayerAmmo(id) || this.left(id) <= 0 || id === this.ammo) return;
+    this.ammo = id;
+    this.emit();
+  }
 
   subscribe = (l: Listener): (() => void) => {
     this.listeners.add(l);
@@ -39,6 +54,13 @@ class AimControl {
   /** Called with every server snapshot. */
   onState(state: MatchSnapshot, selfId: string | null): void {
     const me = selfId ? state.tanks.find((t) => t.id === selfId) : undefined;
+    if (me) {
+      this.stock = me.stock ?? {};
+      if (this.left(this.ammo) <= 0) {
+        this.ammo = 'standard';
+        this.emit();
+      }
+    }
     const mine = !!me && me.alive && state.currentId === selfId && state.phase === 'aiming';
     if (!mine || !me) {
       if (this.draft) this.set(null);
@@ -76,7 +98,7 @@ class AimControl {
   fire(): void {
     if (!this.draft) return;
     this.flush();
-    this.sender?.({ type: 'fire' });
+    this.sender?.(this.ammo === 'standard' ? { type: 'fire' } : { type: 'fire', ammo: this.ammo });
     this.set(null); // one shot per turn
   }
 
@@ -84,6 +106,8 @@ class AimControl {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.turn = -1;
+    this.ammo = 'standard';
+    this.stock = {};
     this.set(null);
   }
 
@@ -95,6 +119,10 @@ class AimControl {
 
   private set(d: AimDraft | null): void {
     this.draft = d;
+    this.emit();
+  }
+
+  private emit(): void {
     this.listeners.forEach((l) => l());
   }
 }
@@ -102,3 +130,5 @@ class AimControl {
 export const aimControl = new AimControl();
 
 export const useAimDraft = (): AimDraft | null => useSyncExternalStore(aimControl.subscribe, aimControl.getDraft);
+
+export const useSelectedAmmo = (): AmmoId => useSyncExternalStore(aimControl.subscribe, aimControl.getAmmo);

@@ -1,6 +1,6 @@
-import { AIM, MATCH } from '../constants';
+import { AIM, BOT, MATCH, PLAYER_AMMO, type AmmoId } from '../constants';
 import type { MatchSnapshot, TankState } from '../types';
-import { planShot, type ShotPlan } from './aiming';
+import { dangerRadius, planShot, type ShotPlan } from './aiming';
 import type { Match } from './Match';
 
 type Stage = 'think' | 'drive' | 'aim' | 'ready' | 'done';
@@ -23,6 +23,7 @@ export class BotBrain {
   private plan: ShotPlan | null = null;
   private attempts = 0;
   private lastTarget: string | null = null;
+  private ammo: AmmoId = 'standard';
 
   constructor(private readonly random: () => number) {}
 
@@ -51,7 +52,7 @@ export class BotBrain {
       case 'ready':
         this.wait -= dt;
         if (this.wait <= 0) {
-          match.fire(botId);
+          if (!match.fire(botId, this.ammo)) match.fire(botId);
           this.stage = 'done';
         }
         break;
@@ -99,14 +100,24 @@ export class BotBrain {
       return;
     }
     const spare = (t: TankState) => t.id === me.id || (me.team !== null && t.team === me.team);
-    const ideal = planShot(match.init.terrain, me, target, s.tanks, s.wind, spare);
-    // Human-sized error that fades as the bot zeroes in on the same enemy.
-    const k = Math.max(0.15, 1 - 0.3 * this.attempts);
+    this.ammo = this.chooseAmmo(me, target);
+    // It reads the wind like a person would: roughly, not exactly.
+    const wind = s.wind * (1 + this.noise() * BOT.windMisread);
+    let ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare, this.ammo);
+    if (this.ammo !== 'standard' && this.endangersFriends(ideal, s.tanks, spare)) {
+      // Too close for comfort with that one: keep it for later and fire a plain shell.
+      this.ammo = 'standard';
+      ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare);
+    }
+    // Human-sized error that fades as the bot zeroes in on the same enemy, but never fully (see BOT).
+    let k = Math.max(BOT.errorFloor, 1 - BOT.zeroIn * this.attempts);
+    if (this.random() < BOT.fumbleChance) k *= 2;
     this.attempts += 1;
     this.plan = {
-      angle: Math.min(AIM.maxAngle, Math.max(AIM.minAngle, ideal.angle + this.noise() * 5 * k)),
-      power: Math.min(AIM.maxPower, Math.max(AIM.minPower, ideal.power + this.noise() * 7 * k)),
+      angle: Math.min(AIM.maxAngle, Math.max(AIM.minAngle, ideal.angle + this.noise() * BOT.angleError * k)),
+      power: Math.min(AIM.maxPower, Math.max(AIM.minPower, ideal.power + this.noise() * BOT.powerError * k)),
       score: ideal.score,
+      impact: ideal.impact,
     };
   }
 
@@ -124,6 +135,30 @@ export class BotBrain {
       this.stage = 'ready';
       this.wait = 0.35 + this.random() * 0.4;
     }
+  }
+
+  /**
+   * Picks what to fire. About half the time it saves its specials. The nuke waits until the bot
+   * has the range (it has shot at this enemy before) and the enemy is far enough away to be safe.
+   */
+  private chooseAmmo(me: TankState, target: TankState): AmmoId {
+    const has = (a: AmmoId) => (me.stock?.[a] ?? 0) > 0;
+    const left = PLAYER_AMMO.filter((a) => a !== 'standard' && has(a));
+    if (left.length === 0) return 'standard';
+    const dist = Math.abs(target.x - me.x);
+    if (has('nuke') && this.attempts >= 1 && target.hp >= 45 && dist > dangerRadius('nuke') * 1.4 && this.random() < 0.6) {
+      return 'nuke';
+    }
+    if (this.random() < 0.5) return 'standard';
+    const pool = left.filter((a) => a !== 'nuke' && (a !== 'airstrike' || this.attempts >= 1));
+    if (pool.length === 0) return 'standard';
+    return pool[Math.floor(this.random() * pool.length)]!;
+  }
+
+  /** True when the planned landing point is within reach of the bot itself or a teammate. */
+  private endangersFriends(plan: ShotPlan, tanks: readonly TankState[], spare: (t: TankState) => boolean): boolean {
+    const reach = dangerRadius(this.ammo) * 1.1;
+    return tanks.some((t) => t.alive && spare(t) && Math.hypot(t.x - plan.impact.x, t.y - 20 - plan.impact.y) < reach);
   }
 
   private pickTarget(s: MatchSnapshot, me: TankState): TankState | null {

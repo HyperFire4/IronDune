@@ -43,10 +43,10 @@ export class TerrainPainter {
     }
     this.minS = Math.min(...this.S0);
     const rnd = mulberry32(init.mapId.length * 7919 + 17);
-    for (let n = 0; n < 420; n += 1) {
+    for (let n = 0; n < Math.round((420 * this.cw) / 2400); n += 1) {
       this.marks.push({ i: Math.floor(rnd() * this.cw), r: rnd(), coin: rnd(), a: rnd(), b: rnd() });
     }
-    for (let n = 0; n < 2600; n += 1) {
+    for (let n = 0; n < Math.round((2600 * this.cw) / 2400); n += 1) {
       this.specks.push({
         c: rnd() < 0.5 ? 0 : 1,
         alpha: 0.1 + rnd() * 0.22,

@@ -32,6 +32,8 @@ interface Session {
 }
 
 type Msg<T extends ClientMessage['type']> = Extract<ClientMessage, { type: T }>;
+/** While something moves, send snapshots at most this often (seconds). About 20 a second keeps motion smooth. */
+const SEND_EVERY = 0.05;
 
 /**
  * Authoritative room state. It knows nothing about sockets: it receives messages
@@ -68,7 +70,7 @@ export class RoomManager {
       case 'rematch': return this.onRematch(connId);
       case 'input': return this.onInput(connId, msg);
       case 'aim': return this.onAim(connId, msg);
-      case 'fire': return this.onFire(connId);
+      case 'fire': return this.onFire(connId, msg);
       case 'resync': return this.onResync(connId);
       case 'endTurn': return this.onEndTurn(connId);
     }
@@ -306,12 +308,12 @@ export class RoomManager {
     this.send(connId, { type: 'match', state: ctx.room.match.snapshot() });
   }
 
-  private onFire(connId: string): void {
+  private onFire(connId: string, msg: Msg<'fire'>): void {
     const ctx = this.ctx(connId);
     if (!ctx) return;
     const { room, me } = ctx;
     if (!room.match || me.role !== 'player') return;
-    if (room.match.fire(me.id)) room.pending = true;
+    if (room.match.fire(me.id, msg.ammo ?? 'standard')) room.pending = true;
   }
 
   private onEndTurn(connId: string): void {
@@ -343,7 +345,7 @@ export class RoomManager {
       if (match.tick(dt)) room.pending = true;
       room.sendAcc += dt;
       // Send quickly while things move, and at least once a second as a heartbeat.
-      if ((room.pending && room.sendAcc >= 0.066) || room.sendAcc >= 1) {
+      if ((room.pending && room.sendAcc >= SEND_EVERY) || room.sendAcc >= 1) {
         room.sendAcc = 0;
         room.pending = false;
         const state = match.snapshot();

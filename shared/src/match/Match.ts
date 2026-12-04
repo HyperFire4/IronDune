@@ -1,6 +1,8 @@
-import { AIM, AMMO, CRATER_MIN_SCALE, MATCH, SHELL, WORLD, type AmmoId, type AmmoSpec } from '../constants';
 import {
-  clamp, damageAt, facingForAngle, groundCrossing, launch, muzzlePoint, outOfBounds, stepShell,
+  AIM, AIRSTRIKE, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, MATCH, SHELL, WORLD, isPlayerAmmo, type AmmoId, type AmmoSpec,
+} from '../constants';
+import {
+  bounceShell, clamp, damageAt, facingForAngle, groundCrossing, launch, muzzlePoint, outOfBounds, stepShell,
   tankHitCenter, walkY,
 } from '../gameRules/ballistics';
 import { carveCrater } from '../gameRules/craters';
@@ -24,6 +26,10 @@ interface Tank extends TankState {
 
 interface Shell extends ShellState {
   age: number;
+  /** Ground bounces left (Bouncer). */
+  bounces: number;
+  /** Cannot hit any tank until this age. Pieces thrown out of a blast get a moment to clear it. */
+  armAt: number;
 }
 
 interface KeptBlast extends BlastEvent {
@@ -58,6 +64,9 @@ export class Match {
   private settleLeft = 0;
   private result: MatchResult | null = null;
   private readonly stats = new Map<string, PlayerStats>();
+  /** Who fired the shot in the air, and whether any part of it has hurt an enemy yet. */
+  private shooter: string | null = null;
+  private shotHit = false;
   private elapsed = 0;
 
   constructor(
@@ -76,6 +85,9 @@ export class Match {
       maxFuel: MATCH.maxFuel,
       maxHp: MATCH.maxHp,
     };
+    const stockScale = settings.ammoPreset === 'abundant' ? 2 : 1;
+    const stock = (): Partial<Record<AmmoId, number>> =>
+      Object.fromEntries(Object.entries(AMMO_STOCK).map(([k, n]) => [k, (n ?? 0) * stockScale]));
     const xs = spawnPositions(this.terrain, players.map((p) => p.team), settings.mode);
     players.forEach((p, i) => {
       this.stats.set(p.id, { id: p.id, shots: 0, hits: 0, damage: 0, taken: 0, kills: 0, selfDamage: 0 });
@@ -97,6 +109,7 @@ export class Match {
         moving: false,
         aim: facing === 1 ? AIM.startAngle : 180 - AIM.startAngle,
         power: AIM.startPower,
+        stock: stock(),
         move: 0,
       });
     });
@@ -130,17 +143,33 @@ export class Match {
     return true;
   }
 
-  /** One shell per turn. The turn passes on by itself once the shell has landed. */
+  /**
+   * One shot per turn, with any ammo the player has left (standard is unlimited).
+   * The turn passes on by itself once everything the shot became has landed.
+   */
   fire(playerId: string, ammo: AmmoId = 'standard'): boolean {
-    if (!(ammo in AMMO)) return false;
+    if (!isPlayerAmmo(ammo)) return false;
     const t = this.activeTank(playerId);
     if (!t) return false;
+    if (ammo !== 'standard') {
+      if ((t.stock[ammo] ?? 0) <= 0) return false;
+      t.stock[ammo] = (t.stock[ammo] ?? 0) - 1;
+    }
     t.move = 0;
     t.moving = false;
     this.stats.get(t.id)!.shots += 1;
+    this.shooter = t.id;
+    this.shotHit = false;
     const from = muzzlePoint(this.terrain, t.x, t.facing, t.aim);
-    const p = launch(from, t.aim, t.power);
-    this.shells.push({ id: this.nextShellId++, owner: t.id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, ammo, age: 0 });
+    const volley = AMMO[ammo].behaviour?.volley;
+    if (volley) {
+      for (let k = 0; k < volley.count; k += 1) {
+        const off = (k - (volley.count - 1) / 2) * volley.spread;
+        this.spawn(t.id, volley.child, launch(from, t.aim + off, t.power), 0);
+      }
+    } else {
+      this.spawn(t.id, ammo, launch(from, t.aim, t.power), 0);
+    }
     this.stage = 'flight';
     this.stepAcc = 0;
     return true;
@@ -225,6 +254,7 @@ export class Match {
       result: this.result,
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
+        stock: { ...t.stock },
         x: Math.round(t.x * 100) / 100,
         y: Math.round(t.y * 100) / 100,
         angle: Math.round(t.angle * 1000) / 1000,
@@ -269,33 +299,88 @@ export class Match {
     return this.blasts.length !== before;
   }
 
+  private spawn(owner: string, ammo: AmmoId, p: { x: number; y: number; vx: number; vy: number }, age: number, armAt = 0): void {
+    this.shells.push({
+      id: this.nextShellId++, owner, ammo, x: p.x, y: p.y, vx: p.vx, vy: p.vy, age, armAt,
+      bounces: AMMO[ammo].behaviour?.bounces ?? 0,
+    });
+  }
+
   private stepShells(): void {
+    const flying = this.shells;
+    this.shells = []; // anything spawned during this step (bomblets, embers, bombs) lands here
     const survivors: Shell[] = [];
-    for (const s of this.shells) {
+    for (const s of flying) {
       const prev = { x: s.x, y: s.y };
+      const wasRising = s.vy < 0;
       stepShell(s, this.wind);
       s.age += SHELL.step;
       if (outOfBounds(s) || s.age > SHELL.maxFlightTime) continue; // flew off the map: a miss
-      const hit = this.tankHit(s);
-      if (hit) {
-        this.explode(s.x, s.y, s.owner, s.ammo);
+      const behaviour = AMMO[s.ammo].behaviour;
+      const split = behaviour?.splitAtApex;
+      if (split && wasRising && s.vy >= 0) {
+        // Top of the arc: the casing opens and the bomblets fan out sideways.
+        for (let k = 0; k < split.count; k += 1) {
+          const f = split.count === 1 ? 0 : (k / (split.count - 1)) * 2 - 1;
+          this.spawn(s.owner, split.child, { x: s.x, y: s.y, vx: s.vx + f * split.spread, vy: s.vy }, s.age);
+        }
+        continue;
+      }
+      if (this.tankHit(s)) {
+        this.detonate(s, s.x, s.y);
         continue;
       }
       if (s.x >= 0 && s.x <= WORLD.width && s.y >= walkY(this.terrain, s.x)) {
         const c = groundCrossing(this.terrain, prev, s);
-        this.explode(c.x, c.y, s.owner, s.ammo);
+        if (s.bounces > 0 && bounceShell(s, c)) {
+          s.bounces -= 1;
+          survivors.push(s);
+          continue;
+        }
+        this.detonate(s, c.x, c.y);
         continue;
       }
       survivors.push(s);
     }
-    this.shells = survivors;
+    this.shells = [...survivors, ...this.shells];
     if (this.shells.length === 0) {
       this.stage = 'settle';
       this.settleLeft = SHELL.settleTime;
+      if (this.shotHit && this.shooter) {
+        const st = this.stats.get(this.shooter);
+        if (st) st.hits += 1;
+      }
+      this.shotHit = false;
+    }
+  }
+
+  /** A shell explodes, and whatever it carries comes out. */
+  private detonate(s: Shell, x: number, y: number): void {
+    this.explode(x, y, s.owner, s.ammo);
+    const b = AMMO[s.ammo].behaviour;
+    if (b?.splashOnImpact) {
+      const { count, speed, child } = b.splashOnImpact;
+      for (let k = 0; k < count; k += 1) {
+        // Fan from low left to low right, faster towards the sides so they spread wide.
+        const f = count === 1 ? 0.5 : k / (count - 1);
+        const a = ((30 + f * 120) * Math.PI) / 180;
+        const v = speed * (0.75 + 0.35 * Math.abs(f * 2 - 1));
+        this.spawn(s.owner, child, { x, y: y - 6, vx: Math.cos(a) * v, vy: -Math.sin(a) * v }, SHELL.ownerGrace, 0.12);
+      }
+    }
+    if (b?.airstrike) {
+      const { count, spacing, child } = b.airstrike;
+      for (let k = 0; k < count; k += 1) {
+        const bx = x + (k - (count - 1) / 2) * spacing;
+        // Staggered heights, so the bombs land one after another, left to right.
+        const p = { x: bx, y: AIRSTRIKE.startY - k * AIRSTRIKE.stagger, vx: 0, vy: AIRSTRIKE.speed };
+        this.spawn(s.owner, child, p, SHELL.ownerGrace);
+      }
     }
   }
 
   private tankHit(s: Shell): Tank | undefined {
+    if (s.age < s.armAt) return undefined;
     for (const t of this.tanks.values()) {
       if (!t.alive) continue;
       if (t.id === s.owner && s.age < SHELL.ownerGrace) continue;
@@ -334,7 +419,7 @@ export class Match {
         if (killed) mine.kills += 1;
       }
     }
-    if (hurtAnEnemy && mine) mine.hits += 1;
+    if (hurtAnEnemy) this.shotHit = true;
     const crater = this.dig(x, y, ammo);
     this.blasts.push({
       id: this.nextBlastId++,
@@ -354,6 +439,7 @@ export class Match {
    * tank, say) digs a smaller one, and too high up digs none. Tanks then settle onto the new ground.
    */
   private dig(x: number, y: number, ammo: AmmoSpec): Crater | null {
+    if (ammo.crater.radius <= 0 || ammo.crater.depth <= 0) return null;
     const cx = Math.round(Math.min(WORLD.width, Math.max(0, x)) * 10) / 10;
     const ground = walkY(this.terrain, cx);
     const scale = 1 - Math.max(0, ground - y) / ammo.blastRadius;

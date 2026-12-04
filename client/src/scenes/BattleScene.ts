@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { WORLD, applyAimDrag, type MatchInit, type MatchSnapshot, type Span } from '@irondune/shared';
+import {
+  AimDragGesture, PLAYER_AMMO, WORLD, applyAimDrag, type MatchInit, type MatchSnapshot, type Span,
+} from '@irondune/shared';
 import { AimOverlay } from '../entities/AimOverlay';
 import { Effects, ensureFxTextures } from '../entities/effects';
 import { ShellView } from '../entities/ShellView';
@@ -36,6 +38,9 @@ export class BattleScene extends Phaser.Scene {
   private dustClock = new Map<string, number>();
   /** The pointer currently dragging the aim, if any. */
   private dragId: number | null = null;
+  /** Filters the current drag (dead zone, touch rails), and the aim it started from. */
+  private gesture: AimDragGesture | null = null;
+  private dragStart: { angle: number; power: number } | null = null;
   private pinchDist = 0;
   private cursor = 'default';
   private painter!: TerrainPainter;
@@ -188,6 +193,10 @@ export class BattleScene extends Phaser.Scene {
       if (kind === 'move') this.pushMove();
       else if (kind) return;
       else if (e.code === 'Space') aimControl.fire();
+      else if (/^Digit[1-9]$/.test(e.code)) {
+        const id = PLAYER_AMMO[Number(e.code.slice(5)) - 1];
+        if (id) aimControl.selectAmmo(id);
+      }
       else if (e.code === 'Enter') matchStore.send({ type: 'endTurn' });
     });
     kb.on('keyup', (e: KeyboardEvent) => {
@@ -211,28 +220,36 @@ export class BattleScene extends Phaser.Scene {
       if (this.dragId !== null || this.pinching() || !aimControl.getDraft()) return;
       if (!p.wasTouch && !p.leftButtonDown() && !p.rightButtonDown()) return;
       this.dragId = p.id;
+      this.gesture = new AimDragGesture(p.wasTouch);
+      const d = aimControl.getDraft()!;
+      this.dragStart = { angle: d.angle, power: d.power };
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (this.updatePinch()) return;
-      if (this.dragId !== p.id || !p.isDown) return;
+      if (this.dragId !== p.id || !p.isDown || !this.gesture) return;
       const draft = aimControl.getDraft();
       if (!draft) {
         this.dragId = null;
         return;
       }
+      const move = this.gesture.filter(p.x - p.prevPosition.x, p.y - p.prevPosition.y);
+      if (move.dx === 0 && move.dy === 0) return;
       const next = applyAimDrag({
         angle: draft.angle,
         power: draft.power,
         facing: this.selfFacing(),
-        dx: p.x - p.prevPosition.x,
-        dy: p.y - p.prevPosition.y,
+        dx: move.dx,
+        dy: move.dy,
         touch: p.wasTouch,
         fine: this.held.fine,
       });
       aimControl.edit(next.angle, next.power);
     });
     const release = (p?: Phaser.Input.Pointer) => {
-      if (!p || p.id === this.dragId) this.dragId = null;
+      if (!p || p.id === this.dragId) {
+        this.dragId = null;
+        this.gesture = null;
+      }
       if (!this.pinching()) this.pinchDist = 0;
     };
     this.input.on('pointerup', release);
@@ -262,7 +279,12 @@ export class BattleScene extends Phaser.Scene {
     if (!this.pinching()) return false;
     const { pointer1: a, pointer2: b } = this.input;
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    this.dragId = null; // a second finger cancels any aim drag
+    if (this.dragId !== null) {
+      // A second finger means "zoom", not "aim": cancel the drag and undo what the first finger did.
+      this.dragId = null;
+      this.gesture = null;
+      if (this.dragStart && aimControl.getDraft()) aimControl.edit(this.dragStart.angle, this.dragStart.power);
+    }
     if (this.pinchDist > 0 && d > 0) this.onCameraCommand({ type: 'zoom', factor: d / this.pinchDist });
     this.pinchDist = d;
     return true;
@@ -304,7 +326,7 @@ export class BattleScene extends Phaser.Scene {
           v = new TankView(this, t, this.match.terrain);
           this.views.set(t.id, v);
         }
-        v.update(t, dt, time, t.id === state.currentId, t.id === selfId && draft ? draft.angle : undefined);
+        v.update(t, dt, time, t.id === state.currentId, t.id === selfId && draft ? draft.angle : undefined, matchStore.getStateAge());
         if (t.moving && t.alive) {
           const last = this.dustClock.get(t.id) ?? 0;
           if (time - last > 90) {
@@ -399,7 +421,8 @@ export class BattleScene extends Phaser.Scene {
       if (b.id <= this.lastBlast) continue;
       this.lastBlast = Math.max(this.lastBlast, b.id);
       const killed = b.hits.some((h) => h.killed);
-      this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0);
+      if (b.ammo === 'airstrike') this.effects.flare(b.x, b.y);
+      else this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0, b.ammo);
       this.effects.shake(Math.hypot(b.x - cam.midPoint.x, b.y - cam.midPoint.y), b.radius);
       this.focus = { x: b.x, y: b.y, until: time + (killed ? 2300 : 1700) };
       for (const h of b.hits) {
@@ -448,8 +471,13 @@ export class BattleScene extends Phaser.Scene {
 
   /** What the camera should look at, and how eagerly. */
   private cameraTarget(state: MatchSnapshot, time: number): { x: number; y: number; speed: number } | null {
-    const first = state.shells[0] ? this.shells.get(state.shells[0].id) : undefined;
-    if (first) return { x: first.x, y: first.y, speed: 6 };
+    // Several shells in the air (trident, cluster, airstrike): watch the middle of the group.
+    const flying = state.shells.flatMap((s) => (this.shells.has(s.id) ? [this.shells.get(s.id)!] : []));
+    if (flying.length) {
+      const x = flying.reduce((a, v) => a + v.x, 0) / flying.length;
+      const y = flying.reduce((a, v) => a + v.y, 0) / flying.length;
+      return { x, y, speed: 6 };
+    }
     if (this.focus && time < this.focus.until) return { x: this.focus.x, y: this.focus.y, speed: 4 };
     if (state.result) {
       // After the last explosion, settle on the winner.

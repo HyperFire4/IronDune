@@ -17,6 +17,7 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
  * Returns the columns that changed, or null if nothing did.
  */
 export function carveCrater(terrain: number[], c: Pick<Crater, 'x' | 'radius' | 'depth'>): Span | null {
+  if (!(c.radius > 0) || !(c.depth > 0)) return null; // some ammo digs nothing
   const floor = WORLD.height - BEDROCK;
   const lo = Math.max(0, Math.ceil(c.x - c.radius));
   const hi = Math.min(terrain.length - 1, Math.floor(c.x + c.radius));

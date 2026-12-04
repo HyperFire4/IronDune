@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AIM, PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { AIM, AMMO, PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
 import { aimControl, useAimDraft, type AimDraft } from '../network/aimControl';
 import { matchStore, useMatchState } from '../network/matchStore';
 import { isTouchDevice, useFullscreen } from '../platform/fullscreen';
 import { useSession } from '../state/session';
+import { AmmoPicker } from './AmmoPicker';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 import { KillFeed } from './KillFeed';
@@ -70,15 +71,26 @@ function AimReadout() {
 }
 
 function HoldButton({ label, move, children }: { label: string; move: -1 | 1; children: React.ReactNode }) {
-  const stop = () => matchStore.send({ type: 'input', move: 0 });
+  const [held, setHeld] = useState(false);
+  const stop = () => {
+    setHeld(false);
+    matchStore.send({ type: 'input', move: 0 });
+  };
   return (
     <button
       type="button"
       className="pad__btn"
+      data-held={held}
       aria-label={label}
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); matchStore.send({ type: 'input', move }); }}
+      onPointerDown={(e) => {
+        e.preventDefault(); // no text selection, no focus ring, no double-tap zoom
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* already released */ }
+        setHeld(true);
+        matchStore.send({ type: 'input', move });
+      }}
       onPointerUp={stop}
       onPointerCancel={stop}
+      onLostPointerCapture={() => held && stop()}
       onContextMenu={(e) => e.preventDefault()}
     >
       {children}
@@ -109,7 +121,8 @@ export function Hud() {
   const shown = mine ?? current;
   const color = (t?: TankState) => (t ? PLAYER_COLORS[t.colorIndex % PLAYER_COLORS.length] : undefined);
   const turnText = state.phase === 'over' ? 'Match over' : !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
-  const sub = state.phase === 'flight' ? 'Shell away' : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
+  const flying = state.shells[0];
+  const sub = state.phase === 'flight' ? `${flying ? AMMO[flying.ammo].name : 'Shell'} away` : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
   const isHost = room.hostId === playerId;
   const fullscreen = useFullscreen();
   const touch = isTouchDevice();
@@ -150,7 +163,26 @@ export function Hud() {
         </div>
         {mine?.alive && <Button disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
         {canAct && <AimReadout />}
-        {canAct && <Button variant="primary" className="fire" onClick={(e) => { e.currentTarget.blur(); aimControl.fire(); }}>Fire</Button>}
+        {mine?.alive && (
+          <div className="hud__fireRow">
+            <AmmoPicker me={mine} enabled={canAct} />
+            {canAct && (
+              <Button
+                variant="primary"
+                className="fire"
+                onPointerDown={(e) => {
+                  // Fire on touch-down, not on release: it feels instant, and a thumb sliding off cannot lose the shot.
+                  if (e.pointerType === 'mouse') return;
+                  e.preventDefault();
+                  aimControl.fire();
+                }}
+                onClick={(e) => { e.currentTarget.blur(); aimControl.fire(); }}
+              >
+                Fire
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {mine?.alive && (
@@ -162,7 +194,7 @@ export function Hud() {
       <AimTip show={canAct && touch} />
       <p className="hud__hint">
         {canAct
-          ? 'Hold click and drag to aim: up / down = angle, forward / back = power · Shift = fine · Space fires · A / D drive · Enter ends turn'
+          ? 'Drag to aim: up / down = angle, forward / back = power · Shift = fine · 1–7 ammo · Space fires · A / D drive · Enter ends turn'
           : 'The camera follows the action · scroll to zoom'}
       </p>
 

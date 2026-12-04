@@ -22,11 +22,12 @@ const fireGround = (m: Match, ammo: 'standard' | 'nuke' = 'standard') => {
   finish(m);
   return m.peek().blasts.at(-1)!;
 };
+const DIGGERS = AMMO_IDS.filter((id) => AMMO[id].crater.radius > 0);
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe('carving a crater', () => {
   it('digs a smooth bowl: deepest in the middle, untouched outside, no step at the rim', () => {
-    for (const id of AMMO_IDS) {
+    for (const id of DIGGERS) {
       const { radius, depth } = AMMO[id].crater;
       const t = flat();
       const span = carveCrater(t, { x: 800, radius, depth });
@@ -42,7 +43,7 @@ describe('carving a crater', () => {
   });
 
   it('is always gentle enough for a tank to climb out, for every ammo', () => {
-    for (const id of AMMO_IDS) {
+    for (const id of DIGGERS) {
       const t = flat();
       carveCrater(t, { x: 800, ...AMMO[id].crater });
       expect(maxStep(t)).toBeLessThan(MATCH.maxClimb * 0.7);

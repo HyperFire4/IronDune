@@ -146,8 +146,12 @@ export class TankView {
    * `aimOverride` is the local player's own dial. It is followed instantly, then eased,
    * so the barrel glides to it instead of stepping with every pixel of drag.
    */
-  update(s: TankState, dt: number, time: number, isCurrent: boolean, aimOverride?: number): void {
-    this.x = Math.abs(s.x - this.x) > 90 ? s.x : this.x + (s.x - this.x) * ease(dt, 14);
+  update(s: TankState, dt: number, time: number, isCurrent: boolean, aimOverride?: number, stateAgeMs = 0): void {
+    // Snapshots come about 20 times a second. While the tank drives, carry it forward at driving
+    // speed between them (capped, in case it stopped), so it glides instead of stepping.
+    const ahead = s.moving && s.alive ? s.facing * MATCH.moveSpeed * Math.min(stateAgeMs, 90) / 1000 : 0;
+    const wantX = s.x + ahead;
+    this.x = Math.abs(wantX - this.x) > 90 ? wantX : this.x + (wantX - this.x) * ease(dt, s.moving ? 22 : 14);
 
     // If a crater has opened under the tank, it drops into it instead of snapping down.
     const target = surfaceY(this.terrain, this.x);

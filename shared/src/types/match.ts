@@ -20,6 +20,8 @@ export interface TankState {
   aim: number;
   /** 10 to 100. Muzzle speed is proportional to it. */
   power: number;
+  /** Specials left. Standard shells are unlimited and not listed. */
+  stock: Partial<Record<AmmoId, number>>;
 }
 
 export type MatchPhase = 'aiming' | 'flight' | 'over';

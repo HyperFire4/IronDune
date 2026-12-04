@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> Status: **Phase 5 of 8**. You can drive, aim, set power and fire. Shells fly with real physics (gravity and wind), explosions deal damage, tanks get destroyed, and the bot aims and shoots back. A match ends when one side is left, with a victory moment, a results screen with per-player stats, and a rematch button.
+> Status: **Phase 6 of 8** (special ammo, bigger maps, smoother controls, fairer bot). You can drive, aim, set power and fire. Shells fly with real physics (gravity and wind), explosions deal damage, tanks get destroyed, and the bot aims and shoots back. A match ends when one side is left, with a victory moment, a results screen with per-player stats, and a rematch button.
 
 ## Run it
 ```bash
@@ -27,7 +27,8 @@ The barrel stays on the side your tank faces; to shoot the other way, drive that
 | --- | --- | --- |
 | Drive | A / D or left / right arrows | on-screen arrows (touch) |
 | Aim | drag, or Q / E angle and W / S power | drag |
-| Fire | Space | Fire button |
+| Fire | Space | Fire button (fires the moment you touch it) |
+| Pick ammo | 1 to 7 | Ammo button next to Fire |
 | End turn without firing | Enter | End turn button |
 | Zoom | mouse wheel | + / − buttons, or pinch with two fingers |
 | Camera | automatic | automatic |
@@ -73,7 +74,7 @@ The server is authoritative, and all authoritative logic lives in `shared/` with
 3. Battlefield, tank movement, camera (done, 2.5D look)
 4. Turns, aiming, projectiles, standard shell, **bot AI** (done)
 5. Results screen, damage feedback polish, victory flow, rematch (done)
-6. Special ammo, terrain destruction, effects
+6. Special ammo, bigger maps, smoother controls, fairer bot (done)
 7. Spectators in-match, reconnection, edge cases
 8. Polish, audio, deploy
 
@@ -127,3 +128,30 @@ Players can only fire the standard shell until Phase 6 adds the ammo picker. Add
 - **Rematch**: the host's Rematch button starts a new match straight away with the same players and settings, nobody has to ready up again (`rematch` message). Guests see "Waiting for the host". "Back to lobby" is still there.
 - **Hit feedback**: a tank flashes white when hit, its health bar drains smoothly with a pale "ghost" of what was just lost, damage numbers grow with the size of the hit, a destroyed tank leaves a dark burning wreck that smokes, and when it is YOU who is hit the screen flashes red and shakes. A kill feed (top left) logs recent hits and kills. Screen flashes and shakes are skipped for people who prefer reduced motion.
 - **Aiming polish**: the barrel and aim readout glide to your drag instead of stepping with each pixel; the reticle (angle arc, segmented power arrow that warms from yellow to red, drifting preview arc, readout pill) fades in and out, is sized in screen pixels at any zoom, and has a dark under-stroke so it reads on sky and ground. A compact angle / power readout sits beside the Fire button, which fills and gently pulses on your turn. All buttons have press feedback.
+
+## Phase 6: special ammo, bigger maps, smoother controls
+**Ammo** lives in `shared/src/constants/ammo.ts`. Each row has damage, blast, crater, a look (size and colour in flight) and an optional behaviour.
+Stock per tank is `AMMO_STOCK` (the room's "Abundant" ammo setting doubles it). Standard is unlimited.
+
+| Ammo | Stock | What it does |
+| --- | --- | --- |
+| Standard | ∞ | 35 damage, normal crater |
+| Trident | 3 | Three shells in a fan (3.5° apart), 20 damage each |
+| Cluster | 3 | Opens at the top of its arc into five bomblets, 16 each |
+| Bouncer | 3 | Skips off the ground twice, then blows (40) |
+| Firestorm | 2 | Small blast, then six burning embers splash around (9 each, no craters) |
+| Airstrike | 2 | Lands a red smoke marker; five bombs fall on it, left to right (22 each) |
+| Nuke | 1 | 100 damage, huge blast and crater. Stand well back |
+
+All of it runs in the shared `Match`, so offline and online behave the same. One shot that becomes many blasts counts as one shot and at most one hit in the stats.
+The bot uses specials about half the time, saves the nuke until it has the range, and swaps to a standard shell if a special would hurt itself or a teammate.
+
+**Bigger maps**: the world is 2400 wide (was 1600), and full power now reaches across it (`SHELL.maxSpeed` 1100, was 880), so the same power throws further than before.
+The three maps keep their character, with extra features on the new ground. The camera is still locked.
+
+**Controls**: drag aiming ignores the first few pixels (`AIM_DRAG.deadZone`), and on touch a mostly vertical drag no longer wobbles the power (and the other way round, `AIM_DRAG.rails`).
+Putting a second finger down to pinch zoom undoes what the first finger did to the aim. Fire and the drive arrows react on touch-down, buttons have no tap delay or double-tap zoom,
+driving tanks glide between network updates, and snapshots go out 20 times a second while things move.
+
+**Bot difficulty** is `BOT` in `shared/src/constants/match.ts`: aiming error, how fast it zeroes in, the error it never drops below, a fumble chance and how much it misreads the wind.
+Bigger numbers make it easier.

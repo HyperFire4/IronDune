@@ -1,3 +1,4 @@
+import type { AmmoId } from '../constants/ammo';
 import type { MatchInit, MatchSnapshot, RoomSnapshot, SettingsPatch, TeamId } from '../types';
 
 /** Everything a client may ask the server to do. Clients send intentions, never outcomes. */
@@ -19,8 +20,8 @@ export type ClientMessage =
   | { type: 'input'; move: -1 | 0 | 1 }
   /** Barrel angle in degrees (0 right, 90 up, 180 left) and power 10 to 100. Clamped by the server. */
   | { type: 'aim'; angle: number; power: number }
-  /** Fire the standard shell with the current aim. One shot per turn. */
-  | { type: 'fire' }
+  /** Fire with the current aim. One shot per turn. No ammo means the standard shell. */
+  | { type: 'fire'; ammo?: AmmoId }
   | { type: 'endTurn' }
   /** The client noticed its terrain is out of date (it missed a crater). The server answers with the full state. */
   | { type: 'resync' };
