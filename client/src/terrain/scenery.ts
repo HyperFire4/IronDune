@@ -8,6 +8,7 @@ import { jitter, merged, part } from '../render/geometry';
 import { canvasTexture, softDotTexture } from '../render/textures';
 import { GORGE_Y, type Ground } from './Ground';
 import type { Landmark, MapArt } from './mapArt';
+import { buildLandmark11, isLandmark11 } from './landmarks11';
 
 const CX = WORLD.width / 2;
 const C = (hex: string) => new THREE.Color(hex);
@@ -23,7 +24,7 @@ const solid = (fog = true) => new THREE.MeshStandardMaterial({ vertexColors: tru
  */
 export class Scenery {
   readonly group = new THREE.Group();
-  private readonly movers: ((t: number, dt: number) => void)[] = [];
+  readonly movers: ((t: number, dt: number) => void)[] = [];
   private readonly textures: THREE.Texture[] = [];
   private readonly noise = new Noise2D(5150);
   private time = 0;
@@ -36,7 +37,7 @@ export class Scenery {
   }
 
   /** Height of the far land (three.js y) at a point, so set pieces sit on it. */
-  private landY(x: number, z: number): number {
+  landY(x: number, z: number): number {
     return this.ground.backdropHeight(x, z);
   }
 
@@ -134,7 +135,7 @@ export class Scenery {
 
   // ------------------------------------------------------------ set pieces
 
-  private add(geo: THREE.BufferGeometry, x: number, z: number, opts: { s?: number; ry?: number; dy?: number; fog?: boolean; mat?: THREE.Material } = {}): THREE.Mesh {
+  add(geo: THREE.BufferGeometry, x: number, z: number, opts: { s?: number; ry?: number; dy?: number; fog?: boolean; mat?: THREE.Material } = {}): THREE.Mesh {
     const mesh = new THREE.Mesh(geo, opts.mat ?? solid(opts.fog ?? true));
     mesh.position.set(x, this.landY(x, z) + (opts.dy ?? 0), z);
     mesh.scale.setScalar(opts.s ?? 1);
@@ -143,9 +144,18 @@ export class Scenery {
     return mesh;
   }
 
+  /** The ground the far scenery stands on, for Phase 11 set pieces. */
+  get groundRef(): Ground {
+    return this.ground;
+  }
+
   private landmark(kind: Landmark, hi: boolean): void {
     const a = this.art;
     const rnd = mulberry32(kind.length * 991 + 7);
+    if (isLandmark11(kind)) {
+      buildLandmark11(kind, this, this.art, hi);
+      return;
+    }
     switch (kind) {
       case 'arch': {
         // A natural stone arch on two weathered legs.
@@ -297,7 +307,7 @@ export class Scenery {
   }
 
   /** A blinking warning light. */
-  private beacon(x: number, y: number, z: number, color: string): void {
+  beacon(x: number, y: number, z: number, color: string): void {
     const s = this.sprite(color, 90, 1);
     s.position.set(x, y, z);
     this.movers.push((t) => {
@@ -305,7 +315,7 @@ export class Scenery {
     });
   }
 
-  private glowSprite(x: number, y: number, z: number, size: number, color: string, opacity: number): THREE.Sprite {
+  glowSprite(x: number, y: number, z: number, size: number, color: string, opacity: number): THREE.Sprite {
     const s = this.sprite(color, size, opacity);
     s.position.set(x, y, z);
     return s;
@@ -326,7 +336,7 @@ export class Scenery {
   private puff: THREE.Texture | null = null;
 
   /** A slow rising column of smoke from a chimney or a volcano, as a few looping sprites. */
-  private chimneySmoke(x: number, y: number, z: number, color: string, size = 140): void {
+  chimneySmoke(x: number, y: number, z: number, color: string, size = 140): void {
     this.puff ??= canvasTexture(128, 128, (c) => {
       const rnd = mulberry32(3);
       for (let i = 0; i < 10; i += 1) {

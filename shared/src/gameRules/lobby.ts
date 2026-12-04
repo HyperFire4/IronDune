@@ -50,6 +50,7 @@ export function sanitizeSettingsPatch(raw: unknown): SettingsPatch {
     out.turnSeconds = r.turnSeconds;
   }
   if (typeof r.wind === 'boolean') out.wind = r.wind;
+  if (typeof r.classes === 'boolean') out.classes = r.classes;
   if (r.botSkill === 'easy' || r.botSkill === 'normal' || r.botSkill === 'hard') out.botSkill = r.botSkill;
   return out;
 }

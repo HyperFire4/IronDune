@@ -34,6 +34,8 @@ export class Effects {
   /** Shock rings that stand up facing the camera (the air shock), as well as the ones on the ground. */
   private readonly airRings: Ring[] = [];
   private burners: Burner[] = [];
+  /** Lightning bolts on screen: a jagged line that flickers out. */
+  private bolts: { line: THREE.Line; life: number; max: number }[] = [];
   private readonly pending: { at: number; fn: () => void }[] = [];
   private clock = 0;
   private readonly col = {
@@ -400,6 +402,66 @@ export class Effects {
     }
   }
 
+  /** Ability sparkle: coloured sparks rising around a tank (repair green, shield blue, dash gold). */
+  sparkle(x: number, yDown: number, color: string, height = 60): void {
+    const y = -yDown;
+    const lo = this.quality.level === 'low';
+    const c = C(color);
+    this.glare(x, y + height * 0.5, 260, 0.45, c);
+    for (let i = 0; i < (lo ? 18 : 40); i += 1) {
+      this.streaks.spawn({ x: x + rand(-40, 40), y: y + rand(0, height), vx: rand(-30, 30), vy: rand(80, 260), life: rand(0.5, 1.1), width: rand(2, 4), color: c, gravity: 120, drag: 1.2 });
+    }
+  }
+
+  /** A dust cloud where a Dirt wall rises. */
+  wallRise(x: number, yDown: number, radius: number, height: number): void {
+    const y = -yDown;
+    const lo = this.quality.level === 'low';
+    for (let i = 0; i < (lo ? 14 : 30); i += 1) {
+      this.smoke.spawn({
+        x: x + rand(-radius, radius), y: y + rand(0, height), z: rand(-40, 30), vx: rand(-60, 60), vy: rand(10, 80), vz: rand(-20, 20),
+        life: rand(1.2, 2.2), size: [rand(24, 40), rand(70, 120)], alpha: [0.7, 0], color: this.col.dust, color1: this.col.smokeLight, drag: 1.2,
+      });
+    }
+    this.debris.burst(x, y + height * 0.6, lo ? 6 : 12, 0.9, 0);
+  }
+
+  /** Lightning: a jagged white bolt from the sky to the ground, a flash and a glare. */
+  lightning(x: number, yDown: number): void {
+    const y = -yDown;
+    const pts: THREE.Vector3[] = [];
+    let cx = x + rand(-80, 80);
+    const topY = y + 900;
+    for (let k = 0; k <= 14; k += 1) {
+      const u = k / 14;
+      pts.push(new THREE.Vector3(k === 14 ? x : cx, topY + (y - topY) * u, 10));
+      cx += rand(-40, 40) * (1 - u) + (x - cx) * 0.25;
+    }
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: new THREE.Color('#eef6ff').multiplyScalar(3), transparent: true, opacity: 1, depthWrite: false }),
+    );
+    this.group.add(line);
+    this.bolts.push({ line, life: 0.45, max: 0.45 });
+    this.glare(x, y + 60, 1200, 0.5, C('#cfe4ff'));
+    this.flash(x, y + 40, 10, C('#bcd8ff'), 0.6);
+  }
+
+  private updateBolts(dt: number): void {
+    for (let i = this.bolts.length - 1; i >= 0; i -= 1) {
+      const b = this.bolts[i]!;
+      b.life -= dt;
+      const m = b.line.material as THREE.LineBasicMaterial;
+      m.opacity = Math.max(0, b.life / b.max) * (0.6 + 0.4 * Math.round(Math.random()));
+      if (b.life <= 0) {
+        this.group.remove(b.line);
+        b.line.geometry.dispose();
+        m.dispose();
+        this.bolts.splice(i, 1);
+      }
+    }
+  }
+
   /** A damaged tank smokes; a badly damaged one throws the odd spark too. */
   damageSmoke(p: THREE.Vector3, badly: boolean): void {
     this.smoke.spawn({
@@ -515,6 +577,7 @@ export class Effects {
       }
     }
     this.updateBurners(dt);
+    if (this.bolts.length) this.updateBolts(dt);
     this.glow.update(dt);
     this.smoke.update(dt);
     this.debris.update(dt);

@@ -1,5 +1,5 @@
 import { sanitizeSettingsPatch } from '../gameRules/lobby';
-import { TEAM_IDS, isPlayerAmmo } from '../constants';
+import { TEAM_IDS, isAbility, isPlayerAmmo, isTankClass } from '../constants';
 import type { TeamId } from '../types';
 import type { ClientMessage } from './messages';
 
@@ -22,13 +22,15 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         name,
         settings: sanitizeSettingsPatch(raw.settings),
         withBot: raw.withBot === true,
+        ...(isTankClass(raw.tankClass) ? { tankClass: raw.tankClass } : {}),
       };
     }
     case 'join': {
       const name = str(raw.name, 64);
       const code = str(raw.code, 16);
       if (name === null || code === null) return null;
-      return raw.spectate === true ? { type: 'join', code, name, spectate: true } : { type: 'join', code, name };
+      const cls = isTankClass(raw.tankClass) ? { tankClass: raw.tankClass } : {};
+      return raw.spectate === true ? { type: 'join', code, name, spectate: true, ...cls } : { type: 'join', code, name, ...cls };
     }
     case 'resume': {
       const code = str(raw.code, 16);
@@ -47,6 +49,18 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return { type: raw.type };
     case 'fire':
       return isPlayerAmmo(raw.ammo) ? { type: 'fire', ammo: raw.ammo } : { type: 'fire' };
+    case 'setClass': {
+      if (!isTankClass(raw.tankClass)) return null;
+      const botId = raw.botId === undefined ? undefined : str(raw.botId, 64);
+      if (botId === null) return null;
+      return botId ? { type: 'setClass', tankClass: raw.tankClass, botId } : { type: 'setClass', tankClass: raw.tankClass };
+    }
+    case 'ability':
+      return isAbility(raw.ability) ? { type: 'ability', ability: raw.ability } : null;
+    case 'steer':
+      return typeof raw.x === 'number' && typeof raw.y === 'number' && Number.isFinite(raw.x) && Number.isFinite(raw.y)
+        ? { type: 'steer', x: raw.x, y: raw.y }
+        : null;
     case 'input':
       return raw.move === -1 || raw.move === 0 || raw.move === 1 ? { type: 'input', move: raw.move } : null;
     case 'aim':

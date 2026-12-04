@@ -17,7 +17,14 @@ export type AmmoId =
   | 'airbomb'
   // hazards, fired by the map itself
   | 'lavabomb'
-  | 'burn';
+  | 'bolt'
+  | 'burn'
+  // Phase 11: the Rocket's guided missile, and tank abilities (shown as events, never fired)
+  | 'missile'
+  | 'wall'
+  | 'repair'
+  | 'shield'
+  | 'dash';
 
 /** What happens to a shell besides flying and exploding. Each is optional. */
 export interface AmmoBehaviour {
@@ -139,13 +146,52 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     crater: { radius: 70, depth: -30 },
     look: { size: 1.4, tint: 0xff5a1a },
   },
+  bolt: {
+    id: 'bolt', name: 'Lightning', blurb: '', selectable: false,
+    damage: 26, coreRadius: 22, blastRadius: 60,
+    crater: { radius: 46, depth: 22 },
+    look: { size: 0.7, tint: 0xcfe8ff },
+  },
   burn: {
     id: 'burn', name: 'Lava', blurb: '', selectable: false,
     damage: 0, coreRadius: 0, blastRadius: 0,
     crater: { radius: 0, depth: 0 },
     look: { size: 0, tint: 0xff5a1a },
   },
+  missile: {
+    id: 'missile', name: 'Guided missile', blurb: '', selectable: false,
+    damage: 42, coreRadius: 26, blastRadius: 74,
+    crater: { radius: 84, depth: 46 },
+    look: { size: 1.15, tint: 0xff4d6d },
+  },
+  wall: {
+    id: 'wall', name: 'Dirt wall', blurb: '', selectable: false,
+    damage: 0, coreRadius: 0, blastRadius: 0,
+    crater: { radius: 0, depth: 0 },
+    look: { size: 0, tint: 0x9a7a4e },
+  },
+  repair: {
+    id: 'repair', name: 'Repair', blurb: '', selectable: false,
+    damage: 0, coreRadius: 0, blastRadius: 0,
+    crater: { radius: 0, depth: 0 },
+    look: { size: 0, tint: 0x7dff9a },
+  },
+  shield: {
+    id: 'shield', name: 'Shield', blurb: '', selectable: false,
+    damage: 0, coreRadius: 0, blastRadius: 0,
+    crater: { radius: 0, depth: 0 },
+    look: { size: 0, tint: 0x6fd3ff },
+  },
+  dash: {
+    id: 'dash', name: 'Dash', blurb: '', selectable: false,
+    damage: 0, coreRadius: 0, blastRadius: 0,
+    crater: { radius: 0, depth: 0 },
+    look: { size: 0, tint: 0xffe07a },
+  },
 };
+
+/** Ability events travel as blasts with these ids: no explosion, just their own effect. */
+export const ABILITY_EVENTS: readonly AmmoId[] = ['wall', 'repair', 'shield', 'dash'];
 
 export const AMMO_IDS = Object.keys(AMMO) as AmmoId[];
 
@@ -171,6 +217,8 @@ export const BOUNCE = { keepVy: 0.55, keepVx: 0.8 } as const;
 export const HAZARD_OWNER = '~map';
 /** Airstrike bombs start this high (world y, up is negative) and this fast downwards. */
 export const AIRSTRIKE = { startY: -160, stagger: 70, speed: 240 } as const;
+/** Lightning bolts start this high and this fast, so they land almost at once. */
+export const LIGHTNING = { startY: -120, speed: 2600, stagger: 160 } as const;
 
 /** An air burst smaller than this fraction of a full ground hit leaves no crater. */
 export const CRATER_MIN_SCALE = 0.35;

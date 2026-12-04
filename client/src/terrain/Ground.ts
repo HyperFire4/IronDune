@@ -73,7 +73,10 @@ export class Ground {
     this.islands = init.mapId === 'islands';
     const base = this.layout.base;
     // Scenery height everywhere: the river gorge is part of it, the islands' gaps are not (they are hidden instead).
-    this.profile = init.mapId === 'junkyard' ? (x) => (x > 1690 && x < 1910 ? GORGE_Y : base(x)) : base;
+    // Junkyard's river, Pirate Cove's bay and the jungle ravines are real channels in the scenery too.
+    const channel = init.mapId === 'junkyard' || init.mapId === 'cove' || init.mapId === 'temple';
+    const gap = this.layout.gap;
+    this.profile = channel ? (x) => (gap(x - 10) || gap(x + 10) ? GORGE_Y : base(x)) : base;
     this.cols = Math.floor((GROUND_X1 - GROUND_X0) / this.step) + 1;
     this.xs = new Float32Array(this.cols);
     this.s0 = new Float32Array(this.cols);
@@ -178,7 +181,7 @@ export class Ground {
     if (x < 0 || x > WORLD.width) return this.profile(x);
     const c = Math.round(x);
     const st = structureAt(this.init.mapId, c, this.init.wrecked ?? []);
-    if (st) return st.kind === 'tower' ? this.layout.base(x) : this.gapSurface(x);
+    if (st) return st.kind === 'tower' || st.kind === 'tomb' || st.kind === 'crypt' || st.kind === 'shrine' ? this.layout.base(x) : this.gapSurface(x);
     if (isVoid(this.init.terrain[c]!)) return this.gapSurface(x);
     // Never blend with a gap next door: that would pull the edge down into a slope.
     const i = Math.floor(x);

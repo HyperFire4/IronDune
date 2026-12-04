@@ -13,6 +13,15 @@ export interface MapRules {
   knockback: number;
   /** Lava that floods low ground, rises after each eruption, and burns tanks standing in it. */
   lava: LavaRules | null;
+  /** Thunderstorm: lightning strikes every few turns (Phase 11). */
+  storm?: StormRules;
+}
+
+export interface StormRules {
+  /** A storm strikes every this many turns. */
+  every: number;
+  /** Bolts per strike. Most land near tanks. */
+  bolts: number;
 }
 
 export interface LavaRules {
@@ -31,7 +40,7 @@ export interface LavaRules {
 
 const CLASSIC: MapRules = { gravity: 1, wind: 1, knockback: 0, lava: null };
 
-export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon', 'islands', 'moon', 'junkyard', 'volcano'];
+export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon', 'islands', 'moon', 'junkyard', 'volcano', 'cove', 'graveyard', 'temple', 'storm'];
 
 export interface MapInfo {
   name: string;
@@ -77,5 +86,33 @@ export const MAPS: Record<MapId, MapInfo> = {
       ...CLASSIC,
       lava: { startY: 680, rise: 9, topY: 620, every: 4, bombs: 5, burn: 15 },
     },
+  },
+  cove: {
+    name: 'Pirate Cove',
+    blurb: 'Two beaches and a pirate ship moored in the bay. Blasts shove tanks into the sea.',
+    fun: true,
+    tip: 'Shove enemies into the sea! Sink the pirate ship and anyone on deck goes down with it.',
+    rules: { ...CLASSIC, knockback: 55 },
+  },
+  graveyard: {
+    name: 'Haunted Graveyard',
+    blurb: 'Moonlit hills, tombstones and a crypt. Shells float on the restless air.',
+    fun: true,
+    tip: 'Spooky air: shells float a little further. Tombstones and the crypt block shots until smashed.',
+    rules: { ...CLASSIC, gravity: 0.8, wind: 1.3 },
+  },
+  temple: {
+    name: 'Jungle Temple',
+    blurb: 'A stepped temple in the jungle, with vine bridges over deep ravines.',
+    fun: true,
+    tip: 'Vine bridges snap under fire and blasts shove tanks. Mind the ravines!',
+    rules: { ...CLASSIC, knockback: 40 },
+  },
+  storm: {
+    name: 'Thunderstorm Plains',
+    blurb: 'Wild wind and a raging storm. Every few turns lightning strikes near the tanks.',
+    fun: true,
+    tip: 'Strong, changing wind. Every 3 turns lightning strikes near tanks, so keep moving!',
+    rules: { ...CLASSIC, wind: 1.8, storm: { every: 3, bolts: 3 } },
   },
 };

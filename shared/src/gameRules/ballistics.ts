@@ -1,4 +1,4 @@
-import { AIM, AMMO, BOUNCE, MAPS, MATCH, SHELL, TANK, WORLD, type AmmoSpec } from '../constants';
+import { AIM, AMMO, BOUNCE, MAPS, MATCH, SHELL, TANK, WORLD, classOf, type AmmoSpec, type TankClassId } from '../constants';
 import type { MapId, TankState } from '../types';
 import { surfaceAngle, surfaceY } from './terrain';
 
@@ -26,30 +26,39 @@ export const facingForAngle = (angle: number, current: 1 | -1): 1 | -1 =>
 export const walkY = (terrain: readonly number[], x: number): number =>
   surfaceY(terrain, x) - MATCH.groundBand * 0.5;
 
-export const tankHitCenter = (terrain: readonly number[], t: Pick<TankState, 'x'>): Vec => ({
+/** Anything with a position and (optionally) a class. Classes change a tank's size. */
+type Sized = Pick<TankState, 'x'> & { cls?: TankClassId };
+
+/** How big a tank is compared with the standard one. */
+export const tankSize = (t: { cls?: TankClassId } | undefined): number => classOf(t).size;
+
+export const tankHitCenter = (terrain: readonly number[], t: Sized): Vec => ({
   x: t.x,
-  y: walkY(terrain, t.x) + TANK.hitCenterY,
+  y: walkY(terrain, t.x) + TANK.hitCenterY * tankSize(t),
 });
 
-export const tankTarget = (terrain: readonly number[], t: Pick<TankState, 'x'>): Target => ({
+/** Bigger tanks are bigger targets. */
+export const tankHitRadius = (t: { cls?: TankClassId } | undefined): number => SHELL.tankHitRadius * (0.3 + 0.7 * tankSize(t));
+
+export const tankTarget = (terrain: readonly number[], t: Sized): Target => ({
   ...tankHitCenter(terrain, t),
-  r: SHELL.tankHitRadius,
+  r: tankHitRadius(t),
 });
 
 /** Where the barrel pivots, tilt included. Uses the exact geometry the renderer draws. */
-export function barrelPivot(terrain: readonly number[], x: number, facing: 1 | -1): Vec {
+export function barrelPivot(terrain: readonly number[], x: number, facing: 1 | -1, size = 1): Vec {
   const tilt = surfaceAngle(terrain, x);
-  const px = facing * TANK.pivotX * TANK.scale;
-  const py = TANK.pivotY * TANK.scale;
+  const px = facing * TANK.pivotX * TANK.scale * size;
+  const py = TANK.pivotY * TANK.scale * size;
   const c = Math.cos(tilt);
   const s = Math.sin(tilt);
   return { x: x + px * c - py * s, y: walkY(terrain, x) + px * s + py * c };
 }
 
 /** Where the barrel tip is, and so where a shell starts. */
-export function muzzlePoint(terrain: readonly number[], x: number, facing: 1 | -1, angle: number): Vec {
-  const pivot = barrelPivot(terrain, x, facing);
-  const len = TANK.barrelLength * TANK.scale;
+export function muzzlePoint(terrain: readonly number[], x: number, facing: 1 | -1, angle: number, size = 1): Vec {
+  const pivot = barrelPivot(terrain, x, facing, size);
+  const len = TANK.barrelLength * TANK.scale * size;
   const a = rad(angle);
   return { x: pivot.x + Math.cos(a) * len, y: pivot.y - Math.sin(a) * len };
 }
@@ -68,8 +77,9 @@ export function barrelRotation(aim: number, tilt: number, facing: 1 | -1): numbe
   return Math.atan2(dx * s + dy * c, (dx * c - dy * s) * facing);
 }
 
-export function launch(from: Vec, angle: number, power: number): Projectile {
-  const speed = (SHELL.maxSpeed * clamp(power, AIM.minPower, AIM.maxPower)) / 100;
+/** `range` multiplies muzzle speed (the Artillery class shoots further). */
+export function launch(from: Vec, angle: number, power: number, range = 1): Projectile {
+  const speed = (SHELL.maxSpeed * range * clamp(power, AIM.minPower, AIM.maxPower)) / 100;
   const a = rad(angle);
   return { x: from.x, y: from.y, vx: Math.cos(a) * speed, vy: -Math.sin(a) * speed };
 }
@@ -178,8 +188,9 @@ export function previewPath(
   seconds: number,
   every = 0.06,
   gravity: number = SHELL.gravity,
+  range = 1,
 ): Vec[] {
-  const p = launch(from, angle, power);
+  const p = launch(from, angle, power, range);
   const out: Vec[] = [];
   let acc = 0;
   for (let t = 0; t < seconds; t += SHELL.step) {

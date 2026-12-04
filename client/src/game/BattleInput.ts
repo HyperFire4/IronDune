@@ -1,4 +1,4 @@
-import { AimDragGesture, PLAYER_AMMO, applyAimDrag } from '@irondune/shared';
+import { AimDragGesture, PLAYER_AMMO, applyAimDrag, type AbilityId } from '@irondune/shared';
 import { aimControl } from '../network/aimControl';
 import { matchStore } from '../network/matchStore';
 
@@ -24,7 +24,13 @@ export class BattleInput {
   private cursor = '';
   private readonly off: (() => void)[] = [];
 
-  constructor(private readonly el: HTMLElement, private readonly zoom: (factor: number) => void, private readonly facing: () => 1 | -1) {
+  constructor(
+    private readonly el: HTMLElement,
+    private readonly zoom: (factor: number) => void,
+    private readonly facing: () => 1 | -1,
+    /** A tap or click when not aiming (steering a guided missile). Returns true if it was used. */
+    private readonly tap: (clientX: number, clientY: number) => boolean = () => false,
+  ) {
     const on = <K extends keyof WindowEventMap>(t: Window | HTMLElement, type: K, fn: (e: WindowEventMap[K]) => void, opts?: AddEventListenerOptions) => {
       t.addEventListener(type, fn as EventListener, opts);
       this.off.push(() => t.removeEventListener(type, fn as EventListener, opts));
@@ -68,6 +74,13 @@ export class BattleInput {
       const id = PLAYER_AMMO[Number(e.code.slice(5)) - 1];
       if (id) aimControl.selectAmmo(id);
     } else if (e.code === 'Enter') matchStore.send({ type: 'endTurn' });
+    else if (e.code === 'KeyF' || e.code === 'KeyG') {
+      // Class abilities: F the first, G the second.
+      const s = matchStore.getState();
+      const me = s?.tanks.find((t) => t.id === matchStore.getSelf());
+      const id = Object.keys(me?.abilities ?? {})[e.code === 'KeyF' ? 0 : 1] as AbilityId | undefined;
+      if (id) matchStore.send({ type: 'ability', ability: id });
+    }
   }
 
   private releaseAll(): void {
@@ -96,7 +109,11 @@ export class BattleInput {
       this.startPinch();
       return;
     }
-    if (this.dragId !== null || !aimControl.getDraft()) return;
+    if (this.dragId !== null) return;
+    if (!aimControl.getDraft()) {
+      this.tap(e.clientX, e.clientY);
+      return;
+    }
     const touch = e.pointerType !== 'mouse';
     if (!touch && e.button !== 0 && e.button !== 2) return;
     this.dragId = e.pointerId;

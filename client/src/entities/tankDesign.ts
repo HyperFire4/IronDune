@@ -38,7 +38,11 @@ export interface TankDesign {
   };
   barrel: { radius: number; brake: boolean; sleeve: boolean };
   extras: { antenna: boolean; cupola: boolean; skirts: boolean; exhaust: boolean; lights: boolean; stowage: boolean; emblem: boolean };
+  /** Class-specific add-ons (see tankKits.ts): armour slabs, a missile pod, a dozer blade... */
+  kit?: TankKit;
 }
+
+export type TankKit = 'heavy' | 'scout' | 'artillery' | 'sniper' | 'rocket' | 'engineer';
 
 export const TANK_DESIGNS = {
   standard: {
@@ -49,6 +53,67 @@ export const TANK_DESIGNS = {
     turret: { shape: 'dome', length: 36, height: 17, width: 28, x: 1 },
     barrel: { radius: 2.7, brake: true, sleeve: true },
     extras: { antenna: true, cupola: true, skirts: true, exhaust: true, lights: true, stowage: true, emblem: true },
+  },
+  // ---- Phase 11 tank classes. Each is also scaled by its class size (shared TANK_CLASSES).
+  heavy: {
+    id: 'heavy',
+    name: 'Heavy',
+    tracks: { length: 86, height: 22, width: 13, gap: 18, wheels: 6 },
+    hull: { length: 78, bottom: 9, top: 30, width: 38, nose: 17 },
+    turret: { shape: 'box', length: 44, height: 18, width: 34, x: 0 },
+    barrel: { radius: 3.6, brake: true, sleeve: true },
+    extras: { antenna: true, cupola: true, skirts: true, exhaust: true, lights: true, stowage: false, emblem: false },
+    kit: 'heavy',
+  },
+  scout: {
+    id: 'scout',
+    name: 'Scout',
+    tracks: { length: 70, height: 14, width: 9, gap: 14, wheels: 4 },
+    hull: { length: 64, bottom: 7, top: 22, width: 26, nose: 20 },
+    turret: { shape: 'wedge', length: 30, height: 15, width: 22, x: 2 },
+    barrel: { radius: 2.1, brake: false, sleeve: false },
+    extras: { antenna: true, cupola: false, skirts: false, exhaust: true, lights: true, stowage: false, emblem: true },
+    kit: 'scout',
+  },
+  artillery: {
+    id: 'artillery',
+    name: 'Artillery',
+    tracks: { length: 84, height: 17, width: 11, gap: 16, wheels: 6 },
+    hull: { length: 76, bottom: 8, top: 25, width: 32, nose: 10 },
+    turret: { shape: 'box', length: 42, height: 20, width: 30, x: -2 },
+    barrel: { radius: 3.2, brake: true, sleeve: true },
+    extras: { antenna: false, cupola: false, skirts: true, exhaust: true, lights: false, stowage: true, emblem: false },
+    kit: 'artillery',
+  },
+  sniper: {
+    id: 'sniper',
+    name: 'Sniper',
+    tracks: { length: 74, height: 16, width: 10, gap: 15, wheels: 5 },
+    hull: { length: 66, bottom: 8, top: 24, width: 28, nose: 16 },
+    turret: { shape: 'wedge', length: 36, height: 16, width: 24, x: 0 },
+    barrel: { radius: 2, brake: true, sleeve: false },
+    extras: { antenna: false, cupola: false, skirts: true, exhaust: false, lights: false, stowage: true, emblem: false },
+    kit: 'sniper',
+  },
+  rocket: {
+    id: 'rocket',
+    name: 'Rocket',
+    tracks: { length: 76, height: 18, width: 11, gap: 16, wheels: 5 },
+    hull: { length: 68, bottom: 8, top: 27, width: 30, nose: 13 },
+    turret: { shape: 'dome', length: 34, height: 16, width: 28, x: 2 },
+    barrel: { radius: 2.8, brake: false, sleeve: true },
+    extras: { antenna: true, cupola: false, skirts: true, exhaust: true, lights: true, stowage: false, emblem: true },
+    kit: 'rocket',
+  },
+  engineer: {
+    id: 'engineer',
+    name: 'Engineer',
+    tracks: { length: 78, height: 18, width: 11, gap: 16, wheels: 5 },
+    hull: { length: 70, bottom: 8, top: 27, width: 30, nose: 12 },
+    turret: { shape: 'box', length: 32, height: 16, width: 26, x: 3 },
+    barrel: { radius: 2.6, brake: false, sleeve: true },
+    extras: { antenna: true, cupola: true, skirts: false, exhaust: true, lights: true, stowage: true, emblem: false },
+    kit: 'engineer',
   },
 } satisfies Record<string, TankDesign>;
 

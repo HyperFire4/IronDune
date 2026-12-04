@@ -1,6 +1,8 @@
 import { enterFullscreenOnTouch } from '../platform/fullscreen';
 import { useState } from 'react';
-import { checkStart, combatants, roomCapacity } from '@irondune/shared';
+import { TANK_CLASSES, checkStart, combatants, roomCapacity } from '@irondune/shared';
+import { updateSettings } from '../state/settings';
+import { ClassPicker } from './ClassPicker';
 import { useSession } from '../state/session';
 import { Button } from './Button';
 import { Roster } from './Roster';
@@ -62,6 +64,22 @@ export function Lobby() {
           <span style={{ flex: 1 }}>You are watching this room. Matches start without you, and you see them live.</span>
           <Button small disabled={!seatFree} onClick={() => send({ type: 'setRole', role: 'player' })}>{seatFree ? 'Take a seat' : 'No free seat'}</Button>
         </div>
+      )}
+
+      {me?.role === 'player' && (
+        <section className="plate lobby__class" aria-label="Your tank">
+          <div className="lobby__classHead">
+            <h2>Your tank</h2>
+            <p className="hint">
+              {room.settings.classes
+                ? `${TANK_CLASSES[me.tankClass].name}: ${TANK_CLASSES[me.tankClass].blurb}`
+                : 'Tank classes are off for this room: everyone drives the classic tank.'}
+            </p>
+          </div>
+          {room.settings.classes && (
+            <ClassPicker value={me.tankClass} onChange={(tankClass) => { updateSettings({ tankClass }); send({ type: 'setClass', tankClass }); }} />
+          )}
+        </section>
       )}
 
       <div className="lobby__body">

@@ -6,6 +6,7 @@ import { getServerUrl } from '../network/config';
 import { LocalTransport } from '../network/LocalTransport';
 import { connectSocket } from '../network/SocketTransport';
 import { matchStore } from '../network/matchStore';
+import { getSettings } from './settings';
 import { resumeTicket, type ResumeTicket } from '../network/resume';
 import type { LinkStatus, Transport } from '../network/Transport';
 
@@ -222,10 +223,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (transport.current) return;
         const t = new LocalTransport();
         attach(t);
-        t.send({ type: 'create', name, withBot: true, settings: { maxPlayers: 2 } });
+        t.send({ type: 'create', name, withBot: true, settings: { maxPlayers: 2 }, tankClass: getSettings().tankClass });
       },
-      createRoom: (name) => goOnline({ type: 'create', name }),
-      joinRoom: (code, name, spectate) => goOnline(spectate ? { type: 'join', code, name, spectate: true } : { type: 'join', code, name }),
+      createRoom: (name) => goOnline({ type: 'create', name, tankClass: getSettings().tankClass }),
+      joinRoom: (code, name, spectate) => goOnline(spectate ? { type: 'join', code, name, spectate: true } : { type: 'join', code, name, tankClass: getSettings().tankClass }),
       rejoin: (t) => goOnline({ type: 'resume', code: t.code, playerId: t.playerId, token: t.token }, t.url, 'Rejoining your match'),
       send: (msg) => transport.current?.send(msg),
       leaveRoom: () => {

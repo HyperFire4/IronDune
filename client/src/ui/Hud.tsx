@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AIM, AMMO, MAPS, PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { AIM, AMMO, MAPS, PLAYER_COLORS, TANK_CLASSES, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { AbilityBar } from './AbilityBar';
 import { aimControl, useAimDraft } from '../network/aimControl';
 import { matchStore, useMatchState } from '../network/matchStore';
 import { isTouchDevice, useFullscreen } from '../platform/fullscreen';
@@ -123,10 +124,14 @@ export function Hud() {
   const canAct = myTurn && mine?.alive === true && state.phase === 'aiming';
   const shown = mine ?? current;
   const color = (t?: TankState) => (t ? PLAYER_COLORS[t.colorIndex % PLAYER_COLORS.length] : undefined);
-  const turnText = state.phase === 'over' ? 'Match over' : state.eruption ? 'Eruption!' : !current ? 'No one left to play' : myTurn ? 'Your turn' : `${current.name}'s turn`;
+  const storm = room.settings.mapId === 'storm';
+  const hazardWord = storm ? 'Lightning!' : 'Eruption!';
+  const turnText = state.phase === 'over' ? 'Match over' : state.eruption ? hazardWord : !current ? 'No one left to play' : myTurn ? (mine?.bonus ? 'Bonus shot!' : 'Your turn') : `${current.name}'s turn`;
   const flying = state.shells[0];
+  const steering = !!playerId && state.shells.some((s) => s.owner === playerId && s.steer);
   const sub = state.eruption
-    ? 'Lava bombs incoming'
+    ? storm ? 'The storm strikes' : 'Lava bombs incoming'
+    : current?.bonus && state.phase === 'aiming' ? 'Double shot: fire again'
     : state.phase === 'flight' ? `${flying ? AMMO[flying.ammo].name : 'Shell'} away` : current?.team ? `${TEAM_LABEL[current.team]} team` : 'Free-for-all';
   const mapInfo = MAPS[room.settings.mapId];
   const isHost = room.hostId === playerId;
@@ -137,7 +142,7 @@ export function Hud() {
   const away = room.players.filter((p) => !p.connected && p.role === 'player');
 
   return (
-    <div className="hud">
+    <div className={touch ? 'hud hud--touch' : 'hud'}>
       <section className="plate hud__turn" style={{ ['--tone' as string]: color(current) }} aria-live="polite">
         <span className="hud__stripe" />
         <div>
@@ -152,6 +157,7 @@ export function Hud() {
       <div className="hud__status" aria-live="polite">
         {spectating && <span className="pill pill--watch"><i aria-hidden="true" />Spectating</span>}
         {watchers > 0 && !spectating && <span className="pill">{watchers} watching</span>}
+        {steering && <span className="pill pill--steer">Tap (or click) where the missile should go</span>}
         {away.map((p) => (
           <span key={p.id} className="pill pill--away">
             {p.name} lost connection{state.currentId === p.id ? ', turn skipped soon' : ''}
@@ -162,16 +168,22 @@ export function Hud() {
       <div className="hud__tr">
         <div className="plate hud__wind"><WindGauge wind={state.wind} /></div>
         {touch && fullscreen.supported && (
-          <Button variant="ghost" small onClick={(e) => { e.currentTarget.blur(); fullscreen.toggle(); }}>
-            {fullscreen.active ? 'Exit full' : 'Fullscreen'}
-          </Button>
+          <button type="button" className="icon-btn" aria-label={fullscreen.active ? 'Exit fullscreen' : 'Fullscreen'} onClick={(e) => { e.currentTarget.blur(); fullscreen.toggle(); }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{fullscreen.active ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}</svg>
+          </button>
         )}
         <MuteButton />
-        <Button variant="ghost" small onClick={() => setMenu(true)}>Menu</Button>
+        {touch ? (
+          <button type="button" className="icon-btn" aria-label="Menu" onClick={() => setMenu(true)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
+        ) : (
+          <Button variant="ghost" small onClick={() => setMenu(true)}>Menu</Button>
+        )}
       </div>
 
       <section className="plate hud__vitals" aria-label={mine ? 'Your tank' : 'Watching'}>
-        <p className="hud__sub">{mine ? 'Your tank' : `Watching ${current?.name ?? ''}`}</p>
+        <p className="hud__sub">{mine ? `Your tank${mine.cls && mine.cls !== 'standard' ? ` · ${TANK_CLASSES[mine.cls].name}` : ''}` : `Watching ${current?.name ?? ''}`}</p>
         {shown && <Meter label="Health" value={shown.hp} max={shown.maxHp} tone="hp" />}
         {shown && <Meter label="Fuel" value={shown.fuel} max={state.maxFuel} tone="fuel" />}
       </section>
@@ -181,8 +193,9 @@ export function Hud() {
           <button type="button" aria-label="Zoom out" onClick={() => matchStore.camera({ type: 'zoom', factor: 0.8 })}>−</button>
           <button type="button" aria-label="Zoom in" onClick={() => matchStore.camera({ type: 'zoom', factor: 1.25 })}>+</button>
         </div>
-        {mine?.alive && <Button disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
+        {mine?.alive && <Button className="endturn" disabled={!canAct} onClick={(e) => { e.currentTarget.blur(); send({ type: 'endTurn' }); }}>End turn</Button>}
         {canAct && <AimReadout />}
+        {mine?.alive && <AbilityBar me={mine} enabled={canAct} />}
         {mine?.alive && (
           <div className="hud__fireRow">
             <AmmoPicker me={mine} enabled={canAct} />
@@ -214,14 +227,14 @@ export function Hud() {
       {kind === 'local' && mine && <Coach state={state} selfId={playerId} active={canAct} />}
       <p className="hud__hint">
         {canAct
-          ? 'Drag to aim: up / down = angle, forward / back = power · Shift = fine · 1–7 ammo · Space fires · A / D drive · Enter ends turn'
+          ? 'Drag to aim: up / down = angle, forward / back = power · Shift = fine · 1–7 ammo · F / G abilities · Space fires · A / D drive · Enter ends turn'
           : spectating ? 'Watching live · the camera follows the action · scroll to zoom' : 'The camera follows the action · scroll to zoom'}
       </p>
 
       {mapInfo.tip && turn <= 2 && state.phase !== 'over' && (
         <p className="map-tip" role="status"><b>{mapInfo.name}</b>{mapInfo.tip}</p>
       )}
-      {state.eruption && <div className="banner banner--hazard" aria-hidden="true"><span>Eruption!</span></div>}
+      {state.eruption && <div className={storm ? 'banner banner--hazard banner--storm' : 'banner banner--hazard'} aria-hidden="true"><span>{hazardWord}</span></div>}
       {banner !== null && current && (
         <div className="banner" key={banner} style={{ ['--tone' as string]: color(current) }} aria-hidden="true">
           <span>{myTurn ? 'Your turn' : `${current.name}'s turn`}</span>

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AMMO, HAZARD_OWNER, MAPS, WORLD, mapGravity, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, mapGravity, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
 import * as sfx from '../audio/sfx';
 import { music } from '../audio/music';
 import { AimOverlay } from '../entities/AimOverlay';
@@ -137,7 +137,7 @@ export class BattleView {
     this.labels = new Labels(host);
     this.rig = new CameraRig(this.stage.camera, 1, 1);
     this.rig.shift = opts.showcase?.shift ?? 0;
-    this.input = this.showcase ? null : new BattleInput(this.stage.canvas, (f) => this.rig.zoomBy(f), () => this.selfFacing());
+    this.input = this.showcase ? null : new BattleInput(this.stage.canvas, (f) => this.rig.zoomBy(f), () => this.selfFacing(), (x, y) => this.onTap(x, y));
 
     this.observer = new ResizeObserver(() => (this.resizePending = true));
     this.observer.observe(host);
@@ -192,6 +192,23 @@ export class BattleView {
   private onCamera(cmd: CameraCommand): void {
     if (cmd.type === 'follow') this.rig.zoomTarget = this.rig.defaultZoom();
     else this.rig.zoomBy(cmd.factor);
+  }
+
+  /** A tap on the battlefield while your guided missile flies: steer it toward that spot. */
+  private onTap(clientX: number, clientY: number): boolean {
+    const state = this.store.getState();
+    const self = this.store.getSelf();
+    if (!state || !self || !state.shells.some((s) => s.owner === self && s.steer)) return false;
+    const r = this.stage.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.stage.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit)) return false;
+    matchStore.send({ type: 'steer', x: hit.x, y: -hit.y });
+    this.labels.popup(hit.x, hit.y + 30, 'TARGET', '#ff6a7a', 20);
+    if (this.sound) sfx.select();
+    return true;
   }
 
   private selfFacing(): 1 | -1 {
@@ -275,7 +292,10 @@ export class BattleView {
     if (state) {
       const selfId = this.store.getSelf();
       const draft = this.showcase ? null : aimControl.getDraft();
+      const me = selfId ? state.tanks.find((t) => t.id === selfId) : undefined;
       this.aim?.update({
+        range: classOf(me).range,
+        laser: me?.armed === 'laser',
         dt,
         time,
         view: selfId ? this.views.get(selfId) : undefined,
@@ -391,11 +411,18 @@ export class BattleView {
           const m = gun.muzzle();
           this.effects.muzzleFlash(m.x, m.y, gun.aimDeg);
           if (s.owner === this.store.getSelf() && !this.calm) this.rig.shake(0.18);
-          if (this.sound && AMMO[s.ammo]?.selectable !== false) sfx.cannon(this.at(m.x, m.y), s.ammo === 'nuke');
+          if (this.sound && (AMMO[s.ammo]?.selectable !== false || s.ammo === 'missile')) sfx.cannon(this.at(m.x, m.y), s.ammo === 'nuke');
+          if (s.owner === this.store.getSelf() && s.steer) this.labels.popup(m.x, -m.y + 40, 'TAP TO STEER', '#ff8a9a', 20);
           else if (this.sound && s.ammo === 'prong') sfx.cannon(this.at(m.x, m.y));
         }
         if (this.sound && s.ammo === 'bomblet') sfx.split(this.at(s.x, s.y));
         if (this.sound && (s.ammo === 'airbomb' || s.ammo === 'lavabomb')) sfx.whistle(this.at(s.x, s.y));
+        if (s.ammo === 'bolt') {
+          // The bolt lands almost at once: draw the strike to where it will hit.
+          this.effects.lightning(s.x, surfaceY(this.match.terrain, s.x) - 15);
+          if (this.sound) sfx.explosion(1.6, this.at(s.x, s.y));
+          if (!this.calm) this.flashEl.animate([{ opacity: 0.45 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
+        }
       }
       if (this.sound && s.ammo === 'bouncer') {
         // y grows downward: falling (vy > 0) then suddenly rising means it skipped off the ground.
@@ -413,12 +440,41 @@ export class BattleView {
     }
   }
 
+  /** A class ability was used: a small effect and a word over the tank. */
+  private playAbility(b: MatchSnapshot['blasts'][number]): void {
+    const v = this.views.get(b.owner);
+    const x = v?.x ?? b.x;
+    const top = -(v?.y ?? b.y) + 70 * (v?.size ?? 1);
+    if (b.ammo === 'wall') {
+      this.effects.wallRise(b.x, b.y, 46, 80);
+      if (this.sound) sfx.collapse(this.at(b.x, b.y), false);
+      this.labels.popup(x, top + 20, 'DIRT WALL', '#e8c78a', 20);
+    } else if (b.ammo === 'repair') {
+      this.effects.sparkle(x, v?.y ?? b.y, '#7dff9a');
+      if (this.sound) sfx.select();
+      this.labels.popup(x, top + 20, `+${b.heal ?? 0}`, '#7dff9a', 30);
+    } else if (b.ammo === 'shield') {
+      this.effects.sparkle(x, v?.y ?? b.y, '#6fd3ff', 80);
+      if (this.sound) sfx.select();
+      this.labels.popup(x, top + 20, 'SHIELD UP', '#8fdcff', 20);
+    } else {
+      this.effects.sparkle(b.x, b.y, '#ffe07a', 30);
+      if (this.sound) sfx.cannon(this.at(b.x, b.y));
+      this.labels.popup(x, top + 20, 'DASH!', '#ffe07a', 22);
+    }
+    this.focus = { x, y: v?.y ?? b.y, until: this.clock + 0.9 };
+  }
+
   private playBlasts(state: MatchSnapshot): void {
     const selfId = this.store.getSelf();
     for (const b of state.blasts) {
       if (b.id <= this.lastBlast) continue;
       this.lastBlast = Math.max(this.lastBlast, b.id);
       const killed = b.hits.some((h) => h.killed);
+      if (b.ammo === 'wall' || b.ammo === 'repair' || b.ammo === 'shield' || b.ammo === 'dash') {
+        this.playAbility(b);
+        continue;
+      }
       if (b.ammo === 'burn') {
         this.effects.burn(b.x, b.y);
         if (this.sound) sfx.sizzle(this.at(b.x, b.y));
@@ -483,11 +539,13 @@ export class BattleView {
       const fell = this.structures.sync(state.structures ?? [], this.match.wrecked ?? [], dt, (x, y, heavy) => this.effects.damageSmoke(this.tmp.set(x, y, -20), heavy));
       for (const st of fell) {
         const mid = (st.from + st.to) / 2;
-        const ground = st.kind === 'tower' ? surfaceY(this.match.terrain, mid) : st.top(mid);
-        const height = st.kind === 'tower' ? Math.max(40, ground - st.top(mid)) : 40;
-        this.effects.collapse(st.from, st.to, ground - (st.kind === 'tower' ? 0 : 10), height);
-        this.labels.popup(mid, -st.top(mid) + 60, st.kind === 'tower' ? 'COLLAPSE!' : 'BRIDGE DOWN!', '#ffcf7a', 22);
-        if (this.sound) sfx.collapse(this.at(mid, ground), st.kind === 'tower');
+        const solid = st.kind === 'tower' || st.kind === 'tomb' || st.kind === 'crypt' || st.kind === 'shrine';
+        const ground = solid ? surfaceY(this.match.terrain, mid) : st.top(mid);
+        const height = solid ? Math.max(40, ground - st.top(mid)) : 40;
+        this.effects.collapse(st.from, st.to, ground - (solid ? 0 : 10), height);
+        const word = st.kind === 'ship' ? 'SHIP SUNK!' : st.kind === 'tomb' ? 'SMASHED!' : solid ? 'COLLAPSE!' : 'BRIDGE DOWN!';
+        this.labels.popup(mid, -st.top(mid) + 60, word, '#ffcf7a', 22);
+        if (this.sound) sfx.collapse(this.at(mid, ground), solid);
         if (!this.calm) this.rig.shake(0.5);
         this.focus = { x: mid, y: st.top(mid), until: this.clock + 1.6 };
       }

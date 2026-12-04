@@ -3,6 +3,7 @@ import { TANK } from '@irondune/shared';
 import { shade } from '../game/colors';
 import { merged, part } from '../render/geometry';
 import type { TankDesign } from './tankDesign';
+import { addKit } from './tankKits';
 
 const RUBBER = '#1d2023';
 const STEEL = '#59636a';
@@ -232,6 +233,9 @@ export function buildTank(design: TankDesign, color: string): TankParts {
       metalParts.push(part(new THREE.CylinderGeometry(1.8, 1.8, 6, 10), DARK_STEEL, { x: -H.length / 2 - 1.5, y: H.top - 4, z, rz: Math.PI / 2 }));
     }
   }
+
+  // Class add-ons: hull pieces go with the hull, turret pieces turn and fly off with the turret.
+  if (d.kit) addKit(d, { paint, paintDark, paintLight, hullPaint: paintParts, hullMetal: metalParts, turretPaint, turretMetal, turretBase });
 
   const paintMesh = new THREE.Mesh(merged(paintParts), painted);
   const metalMesh = new THREE.Mesh(merged(metalParts), metal);

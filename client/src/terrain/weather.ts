@@ -26,7 +26,7 @@ export class Weather {
     const alpha = new Float32Array(count);
     const size = new Float32Array(count);
     const soft = new Float32Array(count);
-    const base = new THREE.Color(this.kind === 'snow' || this.kind === 'motes' ? '#ffffff' : this.kind === 'ash' ? '#8f8580' : art.dust);
+    const base = new THREE.Color(this.kind === 'rain' ? '#bcd0e6' : this.kind === 'snow' || this.kind === 'motes' ? '#ffffff' : this.kind === 'ash' ? '#8f8580' : art.dust);
     const ember = new THREE.Color('#ff8a3a');
     for (let i = 0; i < count; i += 1) {
       this.pos[i * 3] = rnd();
@@ -36,8 +36,8 @@ export class Weather {
       // Volcano: one speck in six is a glowing ember instead of ash.
       const c = this.kind === 'ash' && this.seed[i]! < 0.16 ? ember : base;
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-      alpha[i] = this.kind === 'snow' ? 0.6 + rnd() * 0.4 : this.kind === 'motes' ? 0.35 + rnd() * 0.35 : this.kind === 'ash' ? 0.45 + rnd() * 0.4 : 0.18 + rnd() * 0.3;
-      size[i] = this.kind === 'snow' ? 2.5 + rnd() * 3 : this.kind === 'sand' ? 1.6 + rnd() * 2 : this.kind === 'motes' ? 1.4 + rnd() * 1.6 : 2 + rnd() * 3;
+      alpha[i] = this.kind === 'rain' ? 0.35 + rnd() * 0.3 : this.kind === 'snow' ? 0.6 + rnd() * 0.4 : this.kind === 'motes' ? 0.35 + rnd() * 0.35 : this.kind === 'ash' ? 0.45 + rnd() * 0.4 : 0.18 + rnd() * 0.3;
+      size[i] = this.kind === 'rain' ? 1.6 + rnd() * 1.2 : this.kind === 'snow' ? 2.5 + rnd() * 3 : this.kind === 'sand' ? 1.6 + rnd() * 2 : this.kind === 'motes' ? 1.4 + rnd() * 1.6 : 2 + rnd() * 3;
       soft[i] = this.kind === 'snow' || this.kind === 'ash' ? 0.5 : 1;
     }
     const geo = new THREE.BufferGeometry();
@@ -61,8 +61,8 @@ export class Weather {
     const W = half * 2.4 + 400;
     const H = half * 1.6 + 400;
     const D = 640;
-    const fall = this.kind === 'snow' ? 55 : this.kind === 'sand' ? 4 : this.kind === 'ash' ? 22 : this.kind === 'motes' ? -6 : 8;
-    const side = this.kind === 'snow' ? 10 + wind * 6 : this.kind === 'sand' ? 70 + wind * 26 : this.kind === 'motes' ? 6 + wind * 5 : 12 + wind * 8;
+    const fall = this.kind === 'rain' ? 900 : this.kind === 'snow' ? 55 : this.kind === 'sand' ? 4 : this.kind === 'ash' ? 22 : this.kind === 'motes' ? -6 : 8;
+    const side = this.kind === 'rain' ? 60 + wind * 30 : this.kind === 'snow' ? 10 + wind * 6 : this.kind === 'sand' ? 70 + wind * 26 : this.kind === 'motes' ? 6 + wind * 5 : 12 + wind * 8;
     const out = this.points.geometry.getAttribute('position') as THREE.BufferAttribute;
     const arr = out.array as Float32Array;
     for (let i = 0; i < this.count; i += 1) {

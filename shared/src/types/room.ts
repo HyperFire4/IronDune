@@ -1,6 +1,9 @@
+import type { TankClassId } from '../constants/classes';
+
 export type GameMode = 'ffa' | 'team';
 export type TeamId = 'blue' | 'red';
-export type MapId = 'desert' | 'snowfield' | 'canyon' | 'islands' | 'moon' | 'junkyard' | 'volcano';
+export type MapId = 'desert' | 'snowfield' | 'canyon' | 'islands' | 'moon' | 'junkyard' | 'volcano'
+  | 'cove' | 'graveyard' | 'temple' | 'storm';
 export type AmmoPreset = 'standard' | 'abundant';
 /** How well the computer opponents aim and choose their ammo. */
 export type BotSkill = 'easy' | 'normal' | 'hard';
@@ -19,6 +22,8 @@ export interface RoomSettings {
   wind: boolean;
   /** Computer opponents' skill. */
   botSkill: BotSkill;
+  /** Tank classes on (each player picks one in the room) or off (everyone drives the classic tank). */
+  classes: boolean;
 }
 
 /** A settings change sent by the host. teamSizes may be partial. */
@@ -35,6 +40,8 @@ export interface PlayerInfo {
   ready: boolean;
   /** False while a player's connection has dropped and the room is holding their seat. Bots are always true. */
   connected: boolean;
+  /** Tank class picked for the next match. */
+  tankClass: TankClassId;
 }
 
 /** Everything a client is allowed to know about a room. */

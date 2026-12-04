@@ -1,4 +1,4 @@
-import { AIM, AMMO, SHELL, type AmmoId } from '../constants';
+import { AIM, AMMO, SHELL, classOf, type AmmoId } from '../constants';
 import {
   facingForAngle, launch, muzzlePoint, simulateShell, tankTarget, type Target,
 } from '../gameRules/ballistics';
@@ -54,10 +54,11 @@ export function planShot(
   const goal = targets[alive.findIndex((t) => t.id === target.id)]!;
   const spared = alive.map((t) => spare(t));
 
+  const cls = classOf(shooter);
   const score = (angle: number, power: number): number => {
     const facing = facingForAngle(angle, shooter.facing);
-    const from = muzzlePoint(terrain, shooter.x, facing, angle);
-    const hit = simulateShell(terrain, launch(from, angle, power), wind, targets, {
+    const from = muzzlePoint(terrain, shooter.x, facing, angle, cls.size);
+    const hit = simulateShell(terrain, launch(from, angle, power, cls.range), wind, targets, {
       dt: 1 / 60,
       skipIndex: shooterIdx,
       bounces,

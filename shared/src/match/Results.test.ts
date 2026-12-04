@@ -146,7 +146,7 @@ describe('rematch', () => {
     expect(after.result).toBeNull();
     expect(after.phase).toBe('aiming');
     expect(after.tanks.map((t) => t.id).sort()).toEqual(before.tanks.map((t) => t.id).sort());
-    expect(after.tanks.every((t) => t.alive && t.hp === MATCH.maxHp)).toBe(true);
+    expect(after.tanks.every((t) => t.alive && t.hp === t.maxHp)).toBe(true);
     expect(after.tanks.some((t) => t.id === me)).toBe(true);
   });
 

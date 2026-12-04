@@ -1,5 +1,5 @@
 import {
-  BOT_NAMES, DEFAULT_SETTINGS, LIMITS, RECONNECT, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
+  BOT_NAMES, DEFAULT_CLASS, DEFAULT_SETTINGS, TANK_CLASS_IDS, type TankClassId, LIMITS, RECONNECT, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
 } from '../constants';
 import {
   applySettingsPatch, checkStart, combatants, pickTeam, reconcileTeams, roomCapacity,
@@ -83,6 +83,9 @@ export class RoomManager {
       case 'fire': return this.onFire(connId, msg);
       case 'resync': return this.onResync(connId);
       case 'endTurn': return this.onEndTurn(connId);
+      case 'setClass': return this.onSetClass(connId, msg);
+      case 'ability': return this.onAbility(connId, msg);
+      case 'steer': return this.onSteer(connId, msg);
     }
   }
 
@@ -128,7 +131,7 @@ export class RoomManager {
       awayTurn: 0,
       watchers: new Set(),
     };
-    const host = this.addHuman(room, connId, msg.name, 'player');
+    const host = this.addHuman(room, connId, msg.name, 'player', msg.tankClass);
     room.hostId = host.id;
     this.rooms.set(room.code, room);
     if (msg.withBot) this.addBot(room);
@@ -161,7 +164,7 @@ export class RoomManager {
       }
       role = 'spectator';
     }
-    const player = this.addHuman(room, connId, msg.name, role);
+    const player = this.addHuman(room, connId, msg.name, role, msg.tankClass);
     if (msg.spectate) room.watchers.add(player.id);
     this.sendMatch(room, connId);
     this.sendJoined(room, connId, player.id);
@@ -336,7 +339,7 @@ export class RoomManager {
   private beginMatch(room: Room): void {
     room.status = 'in-match';
     room.match = new Match(
-      combatants(room.players).map((p) => ({ id: p.id, name: p.name, team: p.team, isBot: p.isBot })),
+      combatants(room.players).map((p) => ({ id: p.id, name: p.name, team: p.team, isBot: p.isBot, tankClass: p.tankClass })),
       room.settings,
       this.random,
     );
@@ -401,6 +404,40 @@ export class RoomManager {
     if (room.match.fire(me.id, msg.ammo ?? 'standard')) room.pending = true;
   }
 
+  /** Lobby: a player picks their class; the host may also pick for a bot. */
+  private onSetClass(connId: string, msg: Msg<'setClass'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (room.status !== 'lobby') return this.err(connId, 'bad_state', 'Pick your tank before the match starts.');
+    let who = me;
+    if (msg.botId) {
+      if (me.id !== room.hostId) return this.err(connId, 'not_host', 'Only the host can change a bot.');
+      const bot = room.players.find((p) => p.id === msg.botId && p.isBot);
+      if (!bot) return this.err(connId, 'not_found', 'That bot is not in this room.');
+      who = bot;
+    }
+    if (who.tankClass === msg.tankClass) return;
+    who.tankClass = msg.tankClass;
+    this.broadcast(room);
+  }
+
+  private onAbility(connId: string, msg: Msg<'ability'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (!room.match || me.role !== 'player') return;
+    if (room.match.useAbility(me.id, msg.ability)) room.pending = true;
+  }
+
+  private onSteer(connId: string, msg: Msg<'steer'>): void {
+    const ctx = this.ctx(connId);
+    if (!ctx) return;
+    const { room, me } = ctx;
+    if (!room.match || me.role !== 'player') return;
+    if (room.match.steer(me.id, msg.x, msg.y)) room.pending = true;
+  }
+
   private onEndTurn(connId: string): void {
     const ctx = this.ctx(connId);
     if (!ctx) return;
@@ -461,8 +498,9 @@ export class RoomManager {
 
   // ----------------------------------------------------------------- helpers
 
-  private addHuman(room: Room, connId: string, rawName: string, role: PlayerRole): PlayerInfo {
+  private addHuman(room: Room, connId: string, rawName: string, role: PlayerRole, tankClass: TankClassId = DEFAULT_CLASS): PlayerInfo {
     const player: PlayerInfo = {
+      tankClass,
       id: this.newId('p'),
       name: this.uniqueName(room, sanitizeName(rawName)),
       isBot: false,
@@ -483,6 +521,8 @@ export class RoomManager {
     const used = new Set(room.players.map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${room.players.length + 1}`;
     const bot: PlayerInfo = {
+      // Bots pick a class at random, so every match meets a mix. The host can change it in the lobby.
+      tankClass: TANK_CLASS_IDS[Math.floor(this.random() * TANK_CLASS_IDS.length)]!,
       id: this.newId('bot'),
       name,
       isBot: true,

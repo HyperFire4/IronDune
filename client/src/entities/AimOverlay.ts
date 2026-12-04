@@ -27,6 +27,10 @@ export interface AimFrame {
   wind: number;
   /** Shell gravity on this map (low on the moon). */
   gravity: number;
+  /** The shooter's class range (muzzle speed multiplier). */
+  range: number;
+  /** Laser sight armed: show the whole path. */
+  laser: boolean;
   terrain: number[];
   project: Project;
   width: number;
@@ -91,7 +95,7 @@ export class AimOverlay {
     const angle = this.last.angle;
     const power01 = (this.powerShown - AIM.minPower) / (AIM.maxPower - AIM.minPower);
     const facing = view.facingNow;
-    const pivot = barrelPivot(f.terrain, view.x, facing);
+    const pivot = barrelPivot(f.terrain, view.x, facing, view.size);
     const muzzle = view.muzzle();
     const color = powerColor(power01);
 
@@ -159,7 +163,11 @@ export class AimOverlay {
 
   /** The first moments of the shell's path, as dots that drift along it. */
   private drawPreview(f: AimFrame, muzzle: { x: number; y: number }, angle: number, vis: number): void {
-    const pts = previewPath(f.terrain, muzzle, angle, this.powerShown, f.wind, 0.9, 0.05, f.gravity);
+    if (f.laser) {
+      this.drawLaser(f, muzzle, angle, vis);
+      return;
+    }
+    const pts = previewPath(f.terrain, muzzle, angle, this.powerShown, f.wind, 0.9, 0.05, f.gravity, f.range);
     if (pts.length < 2) return;
     const c = this.ctx;
     const phase = (f.time * 0.0016) % 1;
@@ -176,6 +184,32 @@ export class AimOverlay {
       c.beginPath();
       c.arc(s.x, s.y, 1.7 + 1.7 * fade, 0, Math.PI * 2);
       c.fill();
+    }
+  }
+
+  /** Sniper laser sight: the whole flight, wind and all, as a red beam with a target ring where it lands. */
+  private drawLaser(f: AimFrame, muzzle: { x: number; y: number }, angle: number, vis: number): void {
+    const pts = [muzzle, ...previewPath(f.terrain, muzzle, angle, this.powerShown, f.wind, 15, 0.02, f.gravity, f.range)];
+    if (pts.length < 2) return;
+    const c = this.ctx;
+    this.polyline(f, pts);
+    c.strokeStyle = `rgba(255,40,40,${0.25 * vis})`;
+    c.lineWidth = 7;
+    c.stroke();
+    c.strokeStyle = `rgba(255,90,80,${0.95 * vis})`;
+    c.lineWidth = 2;
+    c.setLineDash([10, 6]);
+    c.lineDashOffset = -(f.time * 0.05) % 16;
+    c.stroke();
+    c.setLineDash([]);
+    const end = pts[pts.length - 1]!;
+    const s = f.project(end.x, end.y);
+    c.strokeStyle = `rgba(255,90,80,${vis})`;
+    c.lineWidth = 2.5;
+    for (const r of [8, 15]) {
+      c.beginPath();
+      c.arc(s.x, s.y, r + Math.sin(f.time * 0.008) * 1.5, 0, Math.PI * 2);
+      c.stroke();
     }
   }
 

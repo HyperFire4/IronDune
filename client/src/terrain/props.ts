@@ -148,6 +148,58 @@ function build(kind: PropKind, art: MapArt): THREE.BufferGeometry {
         part(new THREE.SphereGeometry(4, 6, 4), '#ff6a20', { x: 0, y: 2 }),
       ]);
     }
+    case 'palm': {
+      const trunk = '#8a6a48';
+      const leaf = '#4f8f3a';
+      const bits: Part[] = [];
+      for (let k = 0; k < 7; k += 1) bits.push(part(new THREE.CylinderGeometry(4.2 - k * 0.3, 4.8 - k * 0.3, 16, 7), k % 2 ? trunk : '#76583b', { x: k * k * 0.5, y: 8 + k * 15, rz: -0.05 * k }));
+      const top = { x: 24, y: 112 };
+      for (let k = 0; k < 7; k += 1) {
+        const a = (k / 7) * Math.PI * 2;
+        bits.push(part(new THREE.BoxGeometry(46, 1.6, 10), k % 2 ? leaf : '#3f7a30', { x: top.x + Math.cos(a) * 20, y: top.y - 6, z: Math.sin(a) * 20, ry: -a, rz: -0.45 }));
+      }
+      bits.push(part(new THREE.SphereGeometry(4, 6, 4), '#5a3e22', { x: top.x + 3, y: top.y - 6, z: 3 }));
+      bits.push(part(new THREE.SphereGeometry(4, 6, 4), '#5a3e22', { x: top.x - 3, y: top.y - 7, z: -2 }));
+      return merged(bits);
+    }
+    case 'tombstone': {
+      const stone = '#8d8d94';
+      return merged([
+        part(new THREE.BoxGeometry(20, 26, 6), stone, { y: 13, rz: 0.06 }),
+        part(new THREE.CylinderGeometry(10, 10, 6, 10, 1, false, 0, Math.PI), stone, { y: 26, rx: Math.PI / 2, rz: 0.06 }),
+        part(new THREE.BoxGeometry(26, 3, 12), '#4f6040', { y: 1.5 }),
+      ]);
+    }
+    case 'fern': {
+      const bits: Part[] = [];
+      for (let k = 0; k < 6; k += 1) {
+        const a = (k / 6) * Math.PI * 2;
+        bits.push(part(new THREE.BoxGeometry(26, 1.2, 7), k % 2 ? '#3f8a3a' : '#2f6e30', { x: Math.cos(a) * 11, y: 7, z: Math.sin(a) * 11, ry: -a, rz: 0.5 }));
+      }
+      return merged(bits);
+    }
+    case 'jungletree': {
+      const bits: Part[] = [
+        part(new THREE.CylinderGeometry(5, 9, 120, 7), '#5a4330', { y: 60 }),
+        part(new THREE.CylinderGeometry(1, 1.4, 90, 4), '#3f6a2c', { x: 9, y: 70, rz: 0.08 }),
+      ];
+      for (let k = 0; k < 4; k += 1) bits.push(jitter(part(new THREE.IcosahedronGeometry(26 + k * 4, 0), k % 2 ? '#2f6b34' : '#3c7d3a', { x: (k - 1.5) * 16, y: 124 + (k % 2) * 14, z: (k % 2) * 10 - 5 }), 4, k));
+      return merged(bits);
+    }
+    case 'grass': {
+      const bits: Part[] = [];
+      for (let k = 0; k < 7; k += 1) bits.push(part(new THREE.ConeGeometry(2, 18 + (k % 3) * 6, 3), k % 2 ? '#7a9a48' : '#5f8a3a', { x: (k - 3) * 3, y: 9, z: (k % 2) * 4 - 2, rz: (k - 3) * 0.09 }));
+      return merged(bits);
+    }
+    case 'fence': {
+      const wood = '#6d5a48';
+      return merged([
+        part(new THREE.BoxGeometry(4, 34, 4), wood, { x: -20, y: 17, rz: 0.08 }),
+        part(new THREE.BoxGeometry(4, 30, 4), wood, { x: 20, y: 15, rz: -0.12 }),
+        part(new THREE.BoxGeometry(46, 4, 2), wood, { y: 24, rz: 0.06 }),
+        part(new THREE.BoxGeometry(40, 4, 2), wood, { y: 12, x: -4, rz: -0.2 }),
+      ]);
+    }
     case 'deadtree': {
       const wood = '#7d6b5b';
       return merged([
@@ -165,6 +217,7 @@ const SMALL: Record<PropKind, boolean> = {
   cactus: false, shrub: true, rock: true, pine: false, snowrock: true, hoodoo: false, boulder: false, deadtree: false,
   bush: true, flowers: true, roundtree: false, moonrock: true, dish: false, tire: true, barrel: true, scrapcar: false,
   basalt: true, charred: false,
+  palm: false, tombstone: true, fern: true, jungletree: false, grass: true, fence: true,
 };
 
 function shadeColor(hex: string, k: number): THREE.Color {

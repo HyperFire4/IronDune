@@ -86,7 +86,12 @@ export class ShellView {
     let left = Math.min(ageMs, 200) / 1000;
     while (left > 1e-4) {
       const d = Math.min(SHELL.step, left);
-      stepShell(p, wind, d, this.gravity);
+      if (s.guided) {
+        p.x += p.vx * d;
+        p.y += p.vy * d;
+      } else {
+        stepShell(p, wind, d, this.gravity);
+      }
       left -= d;
       // Never guess past the ground: the server will say when and where it burst.
       if (p.x >= 0 && p.x <= WORLD.width && p.y >= walkY(this.terrain, p.x)) {

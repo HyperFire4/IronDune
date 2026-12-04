@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   turnSeconds: 30,
   wind: true,
   botSkill: 'normal',
+  classes: true,
 };
 
 export const BOT_NAMES = [
@@ -53,3 +54,4 @@ export const DEFAULT_PLAYER_NAME = 'Commander';
 export * from './match';
 export * from './maps';
 export * from './ammo';
+export * from './classes';

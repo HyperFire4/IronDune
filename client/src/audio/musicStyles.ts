@@ -42,5 +42,10 @@ export const STYLES: Record<Track, Style> = {
   moon: { bpm: 62, root: 48, scale: [0, 2, 3, 7, 8], chords: [0, 3, 2, 1], lead: 'glass', bass: 'drone', drums: '', busy: 0.3, pad: 1800, echo: 0.6 },
   junkyard: { bpm: 112, root: 43, scale: MINOR, chords: [0, 0, 5, 6], lead: 'square', bass: 'pulse', drums: 'k.hsk.hsk.hsk.ts', busy: 0.5, pad: 900, echo: 0.2 },
   volcano: { bpm: 84, root: 49, scale: PHRYGIAN, chords: [0, 1, 0, 6], lead: 'brass', bass: 'pulse', drums: 'k..tk.s.kk.ts.tt', busy: 0.4, pad: 800, echo: 0.3 },
+  // Phase 11: a pirate jig, a spooky waltz-ish crawl, jungle drums and a driving storm.
+  cove: { bpm: 118, root: 50, scale: DORIAN, chords: [0, 6, 5, 4], lead: 'pluck', bass: 'walk', drums: 'k.hhs.hhk.hhs.hk', busy: 0.65, pad: 1800, echo: 0.25 },
+  graveyard: { bpm: 68, root: 45, scale: [0, 1, 3, 6, 7, 8, 11], chords: [0, 1, 5, 4], lead: 'glass', bass: 'drone', drums: 'k.......t...s...', busy: 0.3, pad: 900, echo: 0.6 },
+  temple: { bpm: 104, root: 48, scale: [0, 3, 5, 7, 10], chords: [0, 3, 4, 3], lead: 'marimba', bass: 'pulse', drums: 'k.tt.kt.k.tts.tt', busy: 0.55, pad: 1500, echo: 0.3 },
+  storm: { bpm: 128, root: 45, scale: MINOR, chords: [0, 5, 6, 4], lead: 'square', bass: 'pulse', drums: 'k.hsk.hsk.hsk.hs', busy: 0.5, pad: 1000, echo: 0.3 },
 };
 

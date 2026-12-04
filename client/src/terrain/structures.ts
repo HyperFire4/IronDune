@@ -28,7 +28,143 @@ class StructureView {
     this.hp = s.hp;
     if (s.kind === 'tower') this.buildTower(base, quality);
     else if (s.kind === 'bridge') this.buildBridge(quality);
+    else if (s.kind === 'ship') this.buildShip(quality);
+    else if (s.kind === 'tomb' || s.kind === 'crypt' || s.kind === 'shrine') this.buildStone(base, quality);
     else this.buildRope(quality);
+  }
+
+  /** Towers, tombs, crypts and shrines sink into their dust; bridges and ships break and fall. */
+  private get sinks(): boolean {
+    const k = this.s.kind;
+    return k === 'tower' || k === 'tomb' || k === 'crypt' || k === 'shrine';
+  }
+
+  // ---------------------------------------------------------------- Phase 11 pieces
+
+  /** Graveyard tombstones and crypt, and the jungle temple's shrine: carved stone blocks. */
+  private buildStone(base: (x: number) => number, quality: Quality): void {
+    const s = this.s;
+    const w = s.to - s.from + 2;
+    const groundUp = Math.min(up(base(s.from)), up(base(s.to)), up(base(this.middle))) - 20;
+    const roofUp = up(s.top(this.middle));
+    const h = roofUp - groundUp;
+    const kind = s.kind;
+    const depth = kind === 'tomb' ? 26 : 110;
+    const stone = kind === 'shrine' ? '#8f8a6a' : kind === 'crypt' ? '#6c6a72' : '#8a8a90';
+    const mat = new THREE.MeshStandardMaterial({ color: stone, roughness: 0.95, flatShading: true });
+    mat.userData.base = new THREE.Color(stone);
+    this.mats.push(mat);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), mat);
+    const z = kind === 'tomb' ? FRONT_Z - 30 : FRONT_Z - 6 - depth / 2;
+    body.position.set(this.middle, groundUp + h / 2, z);
+    body.castShadow = quality.shadows;
+    body.receiveShadow = true;
+    this.group.add(body);
+    const bits: THREE.BufferGeometry[] = [];
+    if (kind === 'tomb') {
+      // A rounded headstone top, a cross on the tall ones, moss and a carved plaque.
+      bits.push(part(new THREE.CylinderGeometry(w / 2, w / 2, depth, 12, 1, false, 0, Math.PI), stone, { rx: Math.PI / 2, rz: 0, y: 0 }));
+      if (h > 50) {
+        bits.push(part(new THREE.BoxGeometry(5, 26, 5), '#76767c', { y: w / 2 + 10 }));
+        bits.push(part(new THREE.BoxGeometry(16, 5, 5), '#76767c', { y: w / 2 + 14 }));
+      }
+      bits.push(part(new THREE.BoxGeometry(w * 0.6, h * 0.35, 1), '#5d5d63', { y: -h * 0.3, z: depth / 2 + 0.6 }));
+      bits.push(part(new THREE.BoxGeometry(w + 2, 4, depth + 2), '#556b45', { y: -h + 2 }));
+    } else if (kind === 'crypt') {
+      // A pointed roof, a heavy door with a faint green glow and two little spires.
+      const roof = new THREE.ConeGeometry(w * 0.62, 70, 4, 1);
+      roof.rotateY(Math.PI / 4);
+      bits.push(part(roof, '#3d3a44', { y: 35, sz: depth / (w * 0.88) }));
+      for (const sx of [-1, 1]) {
+        bits.push(part(new THREE.BoxGeometry(12, 50, 12), '#5a5862', { x: sx * (w / 2 - 6), y: 25 }));
+        bits.push(part(new THREE.ConeGeometry(8, 22, 4), '#3d3a44', { x: sx * (w / 2 - 6), y: 61 }));
+      }
+      bits.push(part(new THREE.BoxGeometry(34, 56, 2), '#2a2730', { y: -h + 28, z: depth / 2 + 1 }));
+      bits.push(part(new THREE.BoxGeometry(26, 46, 1), '#5fbf7a', { y: -h + 26, z: depth / 2 + 2.2 }));
+      bits.push(part(new THREE.BoxGeometry(4, 30, 4), '#76767c', { y: 86 }));
+      bits.push(part(new THREE.BoxGeometry(18, 4, 4), '#76767c', { y: 92 }));
+    } else {
+      // Temple shrine: stepped roof, carved band and a golden idol on top.
+      bits.push(part(new THREE.BoxGeometry(w + 12, 10, depth + 12), '#7a7558', { y: 5 }));
+      bits.push(part(new THREE.BoxGeometry(w - 10, 12, depth - 10), '#6f6a50', { y: 16 }));
+      bits.push(part(new THREE.BoxGeometry(w - 34, 12, depth - 34), '#665f47', { y: 28 }));
+      bits.push(part(new THREE.SphereGeometry(8, 8, 6), '#e8c040', { y: 42 }));
+      bits.push(part(new THREE.BoxGeometry(w + 2, 6, depth + 2), '#4f7a3a', { y: -h * 0.45 }));
+      bits.push(part(new THREE.BoxGeometry(22, 34, 2), '#2b2a20', { y: -h + 17, z: depth / 2 + 1 }));
+    }
+    const top = new THREE.Mesh(merged(bits, true), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }));
+    this.mats.push(top.material as THREE.MeshStandardMaterial);
+    top.position.set(this.middle, roofUp, z);
+    top.castShadow = quality.shadows;
+    this.group.add(top);
+    this.parts.push({ obj: body, vx: 0, vy: 0, spin: 0, delay: 0 }, { obj: top, vx: 0, vy: 0, spin: 0, delay: 0 });
+  }
+
+  /** Pirate Cove's ship, moored across the bay: a wooden hull with masts and sails that splits and sinks. */
+  private buildShip(quality: Quality): void {
+    const s = this.s;
+    const half = (s.to - s.from + 2) / 2;
+    const z0 = FRONT_Z - 8;
+    const z1 = -PLAY_HALF_DEPTH - 40;
+    const zMid = (z0 + z1) / 2;
+    const beam = z0 - z1;
+    const wood = '#6b4529';
+    const dark = '#3e2716';
+    const deckY = up(s.top(this.middle));
+    for (const dirX of [1, -1]) {
+      const g: THREE.BufferGeometry[] = [];
+      const len = half;
+      // Deck planks, hull sides that curve down into the water, a gunwale with cannon ports.
+      g.push(part(new THREE.BoxGeometry(len, 8, beam), '#9a6e45', { x: (dirX * len) / 2, y: -4 }));
+      g.push(part(new THREE.BoxGeometry(len, 90, beam * 0.9), wood, { x: (dirX * len) / 2, y: -53 }));
+      g.push(part(new THREE.BoxGeometry(len, 10, beam + 6), dark, { x: (dirX * len) / 2, y: -96 }));
+      for (const zz of [beam / 2, -beam / 2]) {
+        g.push(part(new THREE.BoxGeometry(len, 14, 4), dark, { x: (dirX * len) / 2, y: 7, z: zz }));
+        for (let k = 1; k < 5; k += 1) g.push(part(new THREE.BoxGeometry(10, 9, 2), '#1c120a', { x: dirX * (k / 5) * len, y: -24, z: zz * 0.9 + Math.sign(zz) * 1.2 }));
+      }
+      // A raised castle at each end (stern left, bow right), clear of where tanks drive.
+      g.push(part(new THREE.BoxGeometry(70, 46, beam * 0.9), wood, { x: dirX * (len - 20), y: -30 + 46, z: -beam * 0.35, sz: 0.3 }));
+      const mesh = new THREE.Mesh(merged(g, true), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }));
+      this.mats.push(mesh.material as THREE.MeshStandardMaterial);
+      // The hull sits level at deck height (gangplanks at the ends are part of the deck line).
+      const hingeX = dirX > 0 ? s.from - 1 : s.to + 1;
+      mesh.position.set(hingeX, deckY, zMid);
+      mesh.castShadow = quality.shadows;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.parts.push({ obj: mesh, vx: 0, vy: 0, spin: -dirX * 0.9, delay: dirX > 0 ? 0 : 0.1 });
+    }
+    // Gangplanks from each beach up to the deck.
+    for (const [x0, x1] of [[s.from - 4, s.from + 92], [s.to - 92, s.to + 4]] as const) {
+      const ya = up(s.top(Math.max(s.from, x0)));
+      const yb = up(s.top(Math.min(s.to, x1)));
+      const len = Math.hypot(x1 - x0, yb - ya);
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(len, 5, 60), new THREE.MeshStandardMaterial({ color: '#9a6e45', roughness: 0.9 }));
+      (plank.material as THREE.MeshStandardMaterial).userData.base = new THREE.Color('#9a6e45');
+      this.mats.push(plank.material as THREE.MeshStandardMaterial);
+      plank.position.set((x0 + x1) / 2, (ya + yb) / 2 - 2, FRONT_Z - 40);
+      plank.rotation.z = Math.atan2(yb - ya, x1 - x0);
+      this.group.add(plank);
+      this.parts.push({ obj: plank, vx: 0, vy: 0, spin: 0.5, delay: 0 });
+    }
+    // Two masts with square sails and a black flag, set behind the deck so they never hide tanks.
+    for (const [mx, h] of [[this.middle - half * 0.45, 380], [this.middle + half * 0.3, 320]] as const) {
+      const g: THREE.BufferGeometry[] = [
+        part(new THREE.CylinderGeometry(4, 6, h, 8), dark, { y: h / 2 }),
+        part(new THREE.BoxGeometry(150, 5, 5), dark, { y: h * 0.62 }),
+        part(new THREE.BoxGeometry(120, 5, 5), dark, { y: h * 0.9 }),
+        part(new THREE.BoxGeometry(140, h * 0.26, 2), '#e9dfc4', { y: h * 0.48, z: 6, sx: 1 }),
+        part(new THREE.BoxGeometry(110, h * 0.2, 2), '#e3d6b6', { y: h * 0.79, z: 6 }),
+        part(new THREE.BoxGeometry(40, 24, 1), '#141414', { x: 20, y: h + 4 }),
+        part(new THREE.SphereGeometry(5, 6, 4), '#f1e4c2', { x: 18, y: h + 6, z: 1 }),
+      ];
+      const mast = new THREE.Mesh(merged(g, true), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }));
+      this.mats.push(mast.material as THREE.MeshStandardMaterial);
+      mast.position.set(mx, deckY, z1 + 20);
+      mast.castShadow = quality.shadows;
+      this.group.add(mast);
+      this.parts.push({ obj: mast, vx: (mx - this.middle) * 0.2, vy: 30, spin: (mx < this.middle ? 1 : -1) * 0.8, delay: 0.2 });
+    }
   }
 
   get middle(): number {
@@ -136,6 +272,7 @@ class StructureView {
     const z1 = -PLAY_HALF_DEPTH - 18;
     const planks = Math.round((s.to - s.from) / 9);
     const wood = new THREE.MeshStandardMaterial({ color: '#8b6440', roughness: 0.9 });
+    wood.userData.base = new THREE.Color('#8b6440');
     this.mats.push(wood);
     const geo = new THREE.BoxGeometry(7, 4, z0 - z1);
     for (let i = 0; i <= planks; i += 1) {
@@ -150,6 +287,7 @@ class StructureView {
     }
     // Hand ropes and the posts at each end.
     const rope = new THREE.MeshStandardMaterial({ color: '#c7a46a', roughness: 1 });
+    rope.userData.base = new THREE.Color('#c7a46a');
     this.mats.push(rope);
     for (const z of [z0, z1]) {
       const pts: THREE.Vector3[] = [];
@@ -177,8 +315,12 @@ class StructureView {
     this.hp = hp;
     // Scorched and darker the more it has taken.
     const k = 0.55 + 0.45 * this.health;
-    for (const m of this.mats) m.color.setScalar(1).multiplyScalar(k);
-    if (this.health < 0.75 && this.s.kind === 'tower') {
+    for (const m of this.mats) {
+      // Remember each material's own colour the first time, then darken from it (never from white).
+      const base = (m.userData.base as THREE.Color | undefined) ?? (m.userData.base = m.color.clone());
+      m.color.copy(base).multiplyScalar(k);
+    }
+    if (this.health < 0.75 && (this.s.kind === 'tower' || this.s.kind === 'crypt' || this.s.kind === 'shrine')) {
       this.smokeClock -= dt;
       if (this.smokeClock <= 0) {
         this.smokeClock = this.health < 0.4 ? 0.18 : 0.4;
@@ -210,7 +352,7 @@ class StructureView {
     }
     if (this.fallT < 0 || this.fallT > 6) return;
     this.fallT += dt;
-    if (this.s.kind === 'tower') {
+    if (this.sinks) {
       // Sinks straight down, shuddering, into its own dust.
       const t = Math.min(1, this.fallT / 1.6);
       this.shown = 1 - t * t;
@@ -231,7 +373,7 @@ class StructureView {
     }
     for (const p of this.parts) {
       if (this.fallT < p.delay) continue;
-      if (this.s.kind === 'bridge') p.obj.rotation.z += p.spin * dt * Math.min(1, this.fallT * 2);
+      if (this.s.kind === 'bridge' || this.s.kind === 'ship') p.obj.rotation.z += p.spin * dt * Math.min(1, this.fallT * 2);
       p.vy -= 900 * dt;
       p.obj.position.x += p.vx * dt;
       p.obj.position.y += p.vy * dt;

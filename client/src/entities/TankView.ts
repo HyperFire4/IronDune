@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { MATCH, PLAYER_COLORS, TANK, muzzlePoint, surfaceAngle, walkY, type TankState } from '@irondune/shared';
+import { MATCH, PLAYER_COLORS, TANK, classOf, muzzlePoint, surfaceAngle, walkY, type TankState } from '@irondune/shared';
 import { softDotTexture } from '../render/textures';
 import { buildTank, type TankParts } from './TankModel';
-import { DEFAULT_TANK, TANK_DESIGNS } from './tankDesign';
+import { DEFAULT_TANK, TANK_DESIGNS, type TankDesignId } from './tankDesign';
 
 const RECOIL = 7;
 const FALL_GRAVITY = 900;
@@ -49,6 +49,10 @@ export class TankView {
   private ghostHold = 0;
   winner = false;
   readonly id: string;
+  /** Class size: 1 is the standard tank. */
+  readonly size: number;
+  private readonly shieldMesh: THREE.Mesh;
+  private shieldShown = 0;
 
   constructor(s: TankState, private readonly terrain: number[], shadows: boolean, rimColor?: string) {
     this.id = s.id;
@@ -62,8 +66,11 @@ export class TankView {
     this.hpShown = this.hpGhost = s.hp;
 
     const color = PLAYER_COLORS[s.colorIndex % PLAYER_COLORS.length]!;
-    this.parts = buildTank(TANK_DESIGNS[DEFAULT_TANK], color);
-    this.parts.body.scale.setScalar(TANK.scale);
+    const cls = classOf(s);
+    this.size = cls.size;
+    const designId = (cls.id in TANK_DESIGNS ? cls.id : DEFAULT_TANK) as TankDesignId;
+    this.parts = buildTank(TANK_DESIGNS[designId], color);
+    this.parts.body.scale.setScalar(TANK.scale * this.size);
     if (rimColor) this.parts.rim.value.set(rimColor).multiplyScalar(0.55);
     if (!shadows) this.parts.body.traverse((o) => (o.castShadow = false));
     this.yaw.add(this.parts.body);
@@ -77,7 +84,17 @@ export class TankView {
     this.blob.rotation.x = -Math.PI / 2;
     this.blob.position.y = 0.8;
     this.blob.renderOrder = 1;
+    this.blob.scale.setScalar(this.size);
     this.root.add(this.blob);
+
+    // Shield bubble: a soft glassy dome, hidden until the shield goes up.
+    this.shieldMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(58 * this.size, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshBasicMaterial({ color: 0x6fd3ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+    );
+    this.shieldMesh.position.y = 2;
+    this.shieldMesh.visible = false;
+    this.root.add(this.shieldMesh);
   }
 
   get aimDeg(): number {
@@ -94,7 +111,7 @@ export class TankView {
 
   /** The shell leaves from here. Same formula the server uses. */
   muzzle(): { x: number; y: number } {
-    return muzzlePoint(this.terrain, this.x, this.facing, this.aimShown);
+    return muzzlePoint(this.terrain, this.x, this.facing, this.aimShown, this.size);
   }
 
   /** Where exhaust smoke comes out, in 3D. */
@@ -130,7 +147,9 @@ export class TankView {
   update(s: TankState, dt: number, time: number, aimOverride?: number, stateAgeMs = 0): void {
     const ahead = s.moving && s.alive ? (s.facing * MATCH.moveSpeed * Math.min(stateAgeMs, 90)) / 1000 : 0;
     const wantX = s.x + ahead;
-    this.x = Math.abs(wantX - this.x) > 90 ? wantX : this.x + (wantX - this.x) * ease(dt, s.moving ? 22 : 14);
+    // A long jump (a Scout dash) glides quickly instead of snapping; anything huge (a resync) snaps.
+    const gap = Math.abs(wantX - this.x);
+    this.x = gap > 700 ? wantX : this.x + (wantX - this.x) * ease(dt, gap > 90 ? 9 : s.moving ? 22 : 14);
 
     // If a crater opens under the tank, it drops into it instead of snapping down.
     const target = walkY(this.terrain, this.x);
@@ -167,7 +186,7 @@ export class TankView {
     // Wheels roll with the ground covered.
     const moved = this.x - this.lastX;
     this.lastX = this.x;
-    const spin = (moved * s.facing) / (this.parts.wheelRadius * TANK.scale);
+    const spin = (moved * s.facing) / (this.parts.wheelRadius * TANK.scale * this.size);
     for (const w of this.parts.wheels) w.rotation.z -= spin;
 
     // The antenna whips back when moving off and on firing.
@@ -175,6 +194,15 @@ export class TankView {
     this.swayVel += (-this.sway * 60 + accel - this.swayVel * 5) * dt;
     this.sway += this.swayVel * dt;
     if (this.parts.antenna) this.parts.antenna.rotation.z = Math.max(-0.5, Math.min(0.5, this.sway * 0.08)) * s.facing;
+
+    // Shield bubble fades in and out, and shimmers while it is up.
+    const wantShield = s.shield && s.alive ? 1 : 0;
+    this.shieldShown += (wantShield - this.shieldShown) * ease(dt, 8);
+    this.shieldMesh.visible = this.shieldShown > 0.02;
+    if (this.shieldMesh.visible) {
+      (this.shieldMesh.material as THREE.MeshBasicMaterial).opacity = this.shieldShown * (0.22 + 0.06 * Math.sin(time * 0.006));
+      this.shieldMesh.rotation.y = time * 0.0004;
+    }
 
     this.updatePop(dt);
     this.updateFlash(dt);
@@ -233,7 +261,7 @@ export class TankView {
   }
 
   dustPoint(out: THREE.Vector3, side: 1 | -1): THREE.Vector3 {
-    return this.root.localToWorld(out.set(-this.facing * 34, 2, side * 18));
+    return this.root.localToWorld(out.set(-this.facing * 34 * this.size, 2, side * 18 * this.size));
   }
 
   /** Muzzle, in 3D, for the flash. */
@@ -254,5 +282,6 @@ export class TankView {
     for (const m of this.parts.materials) m.dispose();
     this.parts.lights?.dispose();
     (this.blob.material as THREE.Material).dispose();
+    (this.shieldMesh.material as THREE.Material).dispose();
   }
 }

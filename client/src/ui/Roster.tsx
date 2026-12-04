@@ -1,5 +1,5 @@
 import {
-  TEAM_IDS, TEAM_LABEL, combatants, roomCapacity, teamCounts,
+  TANK_CLASSES, TANK_CLASS_IDS, TEAM_IDS, TEAM_LABEL, type TankClassId, combatants, roomCapacity, teamCounts,
   type ClientMessage, type PlayerInfo, type RoomSnapshot, type TeamId,
 } from '@irondune/shared';
 import { Button } from './Button';
@@ -19,6 +19,16 @@ function Row({ p, room, meId, send }: { p: PlayerInfo; room: RoomSnapshot; meId:
       {p.id === meId && <span className="chip">You</span>}
       {isHost && <span className="chip chip--host">Host</span>}
       {p.isBot && <span className="chip chip--bot">Bot</span>}
+      {room.settings.classes && (iAmHost && p.isBot ? (
+        <select
+          className="row__cls" aria-label={`${p.name}'s tank class`} value={p.tankClass}
+          onChange={(e) => send({ type: 'setClass', tankClass: e.target.value as TankClassId, botId: p.id })}
+        >
+          {TANK_CLASS_IDS.map((c) => <option key={c} value={c}>{TANK_CLASSES[c].name}</option>)}
+        </select>
+      ) : (
+        <span className="chip chip--cls">{TANK_CLASSES[p.tankClass]?.name ?? 'Tank'}</span>
+      ))}
       {!p.connected ? (
         <span className="lamp lamp--away"><i aria-hidden="true" />Reconnecting</span>
       ) : !isHost && (

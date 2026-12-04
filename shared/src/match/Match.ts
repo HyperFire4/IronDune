@@ -1,10 +1,11 @@
 import {
-  AIM, AIRSTRIKE, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, SHELL, WORLD, isPlayerAmmo,
-  type AmmoId, type AmmoSpec, type MapRules,
+  ABILITIES, ABILITY, AIM, AIRSTRIKE, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, SHELL,
+  TANK_CLASSES, WORLD, classOf, isPlayerAmmo,
+  type AbilityId, type AmmoId, type AmmoSpec, type MapRules, type TankClassId,
 } from '../constants';
 import {
   bounceShell, clamp, damageAt, facingForAngle, groundCrossing, launch, mapGravity, muzzlePoint, outOfBounds, stepShell,
-  tankHitCenter, walkY,
+  tankHitCenter, tankHitRadius, walkY,
 } from '../gameRules/ballistics';
 import { carveCrater, digRules, wreckStructure } from '../gameRules/craters';
 import { isVoid, layoutFor, type Structure } from '../gameRules/mapLayout';
@@ -20,6 +21,8 @@ export interface MatchPlayer {
   name: string;
   team: TeamId | null;
   isBot: boolean;
+  /** Tank class. Missing means the default class. */
+  tankClass?: TankClassId;
 }
 
 interface Tank extends TankState {
@@ -32,6 +35,8 @@ interface Shell extends ShellState {
   bounces: number;
   /** Cannot hit any tank until this age. Pieces thrown out of a blast get a moment to clear it. */
   armAt: number;
+  /** A guided missile after its turn: flies straight, no gravity or wind. */
+  guided?: boolean;
 }
 
 interface KeptBlast extends BlastEvent {
@@ -80,6 +85,8 @@ export class Match {
   private lavaY: number | null = null;
   private turnsSinceEruption = 0;
   private erupting = false;
+  /** Whose bonus shot (Double) comes once the current shot has landed. */
+  private bonusFor: string | null = null;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -111,6 +118,9 @@ export class Match {
       this.stats.set(p.id, { id: p.id, shots: 0, hits: 0, damage: 0, taken: 0, kills: 0, selfDamage: 0 });
       const x = xs[i]!;
       const facing: 1 | -1 = x < WORLD.width / 2 ? 1 : -1;
+      // Classes off, or a player with no class (tests, old clients): the classic tank.
+      const cls = settings.classes === false || !p.tankClass ? TANK_CLASSES.standard : TANK_CLASSES[p.tankClass] ?? TANK_CLASSES.standard;
+      const fuelMax = Math.round(MATCH.maxFuel * cls.fuel);
       this.tanks.set(p.id, {
         id: p.id,
         name: p.name,
@@ -120,9 +130,15 @@ export class Match {
         y: surfaceY(this.terrain, x),
         angle: surfaceAngle(this.terrain, x),
         facing,
-        hp: MATCH.maxHp,
-        maxHp: MATCH.maxHp,
-        fuel: MATCH.maxFuel,
+        hp: cls.hp,
+        maxHp: cls.hp,
+        fuel: fuelMax,
+        fuelMax,
+        cls: cls.id,
+        abilities: { ...cls.abilities },
+        shield: false,
+        armed: null,
+        bonus: false,
         alive: true,
         moving: false,
         aim: facing === 1 ? AIM.startAngle : 180 - AIM.startAngle,
@@ -178,16 +194,25 @@ export class Match {
     this.stats.get(t.id)!.shots += 1;
     this.shooter = t.id;
     this.shotHit = false;
-    const from = muzzlePoint(this.terrain, t.x, t.facing, t.aim);
+    const cls = classOf(t);
+    const from = muzzlePoint(this.terrain, t.x, t.facing, t.aim, cls.size);
     const volley = AMMO[ammo].behaviour?.volley;
-    if (volley) {
+    if (t.armed === 'missile') {
+      // The Rocket's guided missile replaces this shot (the picked ammo is kept for later).
+      if (ammo !== 'standard') t.stock[ammo] = (t.stock[ammo] ?? 0) + 1;
+      this.spawn(t.id, 'missile', launch(from, t.aim, t.power, cls.range), 0);
+      this.shells[this.shells.length - 1]!.steer = true;
+    } else if (volley) {
       for (let k = 0; k < volley.count; k += 1) {
         const off = (k - (volley.count - 1) / 2) * volley.spread;
-        this.spawn(t.id, volley.child, launch(from, t.aim + off, t.power), 0);
+        this.spawn(t.id, volley.child, launch(from, t.aim + off, t.power, cls.range), 0);
       }
     } else {
-      this.spawn(t.id, ammo, launch(from, t.aim, t.power), 0);
+      this.spawn(t.id, ammo, launch(from, t.aim, t.power, cls.range), 0);
     }
+    if (t.armed === 'double') this.bonusFor = t.id;
+    t.armed = null;
+    t.bonus = false;
     this.stage = 'flight';
     this.stepAcc = 0;
     return true;
@@ -196,6 +221,76 @@ export class Match {
   endTurn(playerId: string): boolean {
     if (this.stage !== 'aiming' || playerId !== this.currentId) return false;
     this.advance();
+    return true;
+  }
+
+  /**
+   * Uses one of the current player's class abilities. Shield, dash, repair and wall happen at
+   * once; double, laser and missile arm this turn's shot. Not during a bonus shot.
+   */
+  useAbility(playerId: string, ability: AbilityId): boolean {
+    const t = this.activeTank(playerId);
+    if (!t || t.bonus || (t.abilities[ability] ?? 0) <= 0) return false;
+    const spec = ABILITIES[ability];
+    if (spec.arms && t.armed) return false; // one armed ability per shot
+    switch (ability) {
+      case 'shield':
+        if (t.shield) return false;
+        t.shield = true;
+        break;
+      case 'dash':
+        if (!this.dash(t)) return false;
+        break;
+      case 'repair':
+        if (t.hp >= t.maxHp) return false;
+        break;
+      case 'wall':
+        break;
+      default:
+        t.armed = ability;
+    }
+    t.abilities[ability] = (t.abilities[ability] ?? 0) - 1;
+    t.move = 0;
+    let crater: Crater | null = null;
+    let heal: number | undefined;
+    if (ability === 'repair') {
+      heal = Math.min(ABILITY.repairHp, t.maxHp - t.hp);
+      t.hp += heal;
+    }
+    if (ability === 'wall') crater = this.raiseWall(t);
+    if (!spec.arms) {
+      const ev: KeptBlast = {
+        id: this.nextBlastId++,
+        x: Math.round(t.x * 10) / 10,
+        y: Math.round(walkY(this.terrain, t.x) * 10) / 10,
+        radius: 0,
+        owner: t.id,
+        ammo: ability as AmmoId,
+        hits: [],
+        crater,
+        age: 0,
+      };
+      if (heal !== undefined) ev.heal = heal;
+      if (crater) ev.x = crater.x;
+      this.blasts.push(ev);
+    }
+    return true;
+  }
+
+  /** Steers the player's guided missile toward a world point. Once per missile. */
+  steer(playerId: string, x: number, y: number): boolean {
+    if (this.stage !== 'flight' || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const s = this.shells.find((v) => v.owner === playerId && v.steer && v.age >= ABILITY.steerAfter);
+    if (!s) return false;
+    const dx = x - s.x;
+    const dy = y - s.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1) return false;
+    const speed = Math.max(ABILITY.missileSpeed, Math.hypot(s.vx, s.vy));
+    s.vx = (dx / d) * speed;
+    s.vy = (dy / d) * speed;
+    s.steer = false;
+    s.guided = true;
     return true;
   }
 
@@ -233,10 +328,15 @@ export class Match {
         if (this.erupting) {
           // The eruption is over: the lava creeps up.
           this.erupting = false;
-          const lava = this.rules.lava!;
-          this.lavaY = Math.max(lava.topY, (this.lavaY ?? lava.startY) - lava.rise);
+          const lava = this.rules.lava;
+          if (lava) this.lavaY = Math.max(lava.topY, (this.lavaY ?? lava.startY) - lava.rise);
         }
-        if (!this.checkOver()) this.advance();
+        if (!this.checkOver()) {
+          const bonus = this.bonusFor ? this.tanks.get(this.bonusFor) : undefined;
+          this.bonusFor = null;
+          if (bonus?.alive && !this.erupting) this.bonusShot(bonus);
+          else this.advance();
+        }
       }
       return true;
     }
@@ -272,6 +372,8 @@ export class Match {
         vx: Math.round(s.vx * 10) / 10,
         vy: Math.round(s.vy * 10) / 10,
         ammo: s.ammo,
+        ...(s.steer ? { steer: true } : {}),
+        ...(s.guided ? { guided: true } : {}),
       })),
       blasts: this.blasts.map(({ age: _age, ...b }) => b),
       terrainVersion: this.init.terrainVersion,
@@ -282,6 +384,7 @@ export class Match {
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
         stock: { ...t.stock },
+        abilities: { ...t.abilities },
         x: Math.round(t.x * 100) / 100,
         y: Math.round(t.y * 100) / 100,
         angle: Math.round(t.angle * 1000) / 1000,
@@ -340,7 +443,12 @@ export class Match {
     for (const s of flying) {
       const prev = { x: s.x, y: s.y };
       const wasRising = s.vy < 0;
-      stepShell(s, this.wind, SHELL.step, this.gravity);
+      if (s.guided) {
+        s.x += s.vx * SHELL.step;
+        s.y += s.vy * SHELL.step;
+      } else {
+        stepShell(s, this.wind, SHELL.step, this.gravity);
+      }
       s.age += SHELL.step;
       if (outOfBounds(s) || s.age > SHELL.maxFlightTime) continue; // flew off the map: a miss
       const behaviour = AMMO[s.ammo].behaviour;
@@ -412,13 +520,13 @@ export class Match {
       if (!t.alive) continue;
       if (t.id === s.owner && s.age < SHELL.ownerGrace) continue;
       const c = tankHitCenter(this.terrain, t);
-      if (Math.hypot(s.x - c.x, s.y - c.y) < SHELL.tankHitRadius) return t;
+      if (Math.hypot(s.x - c.x, s.y - c.y) < tankHitRadius(t)) return t;
     }
     return undefined;
   }
 
   private explode(x: number, y: number, owner: string, ammoId: AmmoId): void {
-    const ammo = AMMO[ammoId];
+    const ammo = this.ownerAmmo(owner, AMMO[ammoId]);
     const hits: BlastHit[] = [];
     // Damage is worked out against the ground as it was a moment ago, before this blast digs it up.
     const hurtNow: { t: Tank; damage: number }[] = [];
@@ -443,13 +551,28 @@ export class Match {
       id: this.nextBlastId++,
       x: Math.round(x * 10) / 10,
       y: Math.round(y * 10) / 10,
-      radius: ammo.blastRadius,
+      radius: Math.round(ammo.blastRadius),
       owner,
       ammo: ammo.id,
       hits,
       crater,
       age: 0,
     });
+  }
+
+  /** A class changes how hard and how wide its shells hit (the Sniper's are small and deadly). */
+  private ownerAmmo(owner: string, ammo: AmmoSpec): AmmoSpec {
+    const t = this.tanks.get(owner);
+    if (!t) return ammo;
+    const c = classOf(t);
+    if (c.damage === 1 && c.blast === 1) return ammo;
+    return {
+      ...ammo,
+      damage: Math.round(ammo.damage * c.damage),
+      coreRadius: ammo.coreRadius * c.blast,
+      blastRadius: ammo.blastRadius * c.blast,
+      crater: { radius: ammo.crater.radius * Math.sqrt(c.blast), depth: ammo.crater.depth * Math.sqrt(c.blast) },
+    };
   }
 
   /**
@@ -460,6 +583,7 @@ export class Match {
     const ownerTank = this.tanks.get(owner);
     const teammate = t.id !== owner && t.team !== null && t.team === ownerTank?.team;
     if (teammate && !MATCH.friendlyFire && !fell) return 0;
+    if (t.shield && !fell) amount = Math.max(1, Math.round(amount * ABILITY.shieldTakes));
     const damage = Math.min(amount, t.hp); // never more than the hit points that were left
     if (damage <= 0) return 0;
     t.hp -= damage;
@@ -611,6 +735,11 @@ export class Match {
       this.erupt();
       return;
     }
+    const storm = this.rules.storm;
+    if (storm && this.turnsSinceEruption >= storm.every) {
+      this.strike();
+      return;
+    }
     this.beginTurn();
   }
 
@@ -625,7 +754,14 @@ export class Match {
     this.currentId = next?.id ?? null;
     this.turn += 1;
     this.turnsSinceEruption += 1;
-    if (next) this.tanks.get(next.id)!.fuel = MATCH.maxFuel;
+    if (next) {
+      const t = this.tanks.get(next.id)!;
+      t.fuel = t.fuelMax;
+      t.shield = false; // a shield lasts until its owner's next turn
+      t.armed = null;
+      t.bonus = false;
+    }
+    this.bonusFor = null;
     this.wind = this.settings.wind ? mapWind(this.init.mapId, this.random) : 0;
     this.timeLeft = next && this.settings.turnSeconds > 0 ? this.settings.turnSeconds : null;
     // Starting a turn in lava burns. If that finishes the tank, the turn moves on.
@@ -684,6 +820,84 @@ export class Match {
     }
   }
 
+  /** Thunderstorm: lightning bolts drop near the tanks. Nobody's turn until they land. */
+  private strike(): void {
+    const storm = this.rules.storm!;
+    for (const t of this.tanks.values()) {
+      t.move = 0;
+      t.moving = false;
+    }
+    this.turnsSinceEruption = 0;
+    this.erupting = true;
+    this.stage = 'flight';
+    this.currentId = null;
+    this.timeLeft = null;
+    this.shooter = null;
+    this.shotHit = false;
+    this.stepAcc = 0;
+    const alive = [...this.tanks.values()].filter((t) => t.alive);
+    for (let k = 0; k < storm.bolts; k += 1) {
+      const near = alive.length && this.random() < 0.75 ? alive[Math.floor(this.random() * alive.length)]!.x : this.random() * WORLD.width;
+      const x = Math.min(WORLD.width - 30, Math.max(30, near + (this.random() * 2 - 1) * 170));
+      this.spawn(HAZARD_OWNER, 'bolt', { x, y: LIGHTNING.startY - k * LIGHTNING.stagger, vx: 0, vy: LIGHTNING.speed }, 0);
+    }
+  }
+
+  /** Double: the same tank aims again straight away, without driving. */
+  private bonusShot(t: Tank): void {
+    this.stage = 'aiming';
+    this.shells = [];
+    this.currentId = t.id;
+    this.turn += 1;
+    t.bonus = true;
+    t.armed = null;
+    t.fuel = 0;
+    t.move = 0;
+    this.timeLeft = this.settings.turnSeconds > 0 ? ABILITY.bonusSeconds : null;
+  }
+
+  /** Scout dash: a quick run forward, stopping at walls, edges, other tanks and lava. Free of fuel. */
+  private dash(t: Tank): boolean {
+    const dir = t.facing;
+    const start = t.x;
+    let left: number = ABILITY.dashDistance;
+    while (left > 0) {
+      const step = Math.min(2, left);
+      const nx = t.x + dir * step;
+      if (nx < MATCH.edgeMargin || nx > WORLD.width - MATCH.edgeMargin) break;
+      if (this.blocked(t, nx)) break;
+      const ahead = Math.round(Math.min(WORLD.width, Math.max(0, nx + dir * 16)));
+      if (isVoid(this.terrain[ahead]!) || isVoid(this.terrain[Math.round(nx)]!)) break;
+      if (this.inLava(nx) && surfaceY(this.terrain, nx) > surfaceY(this.terrain, t.x)) break;
+      const rise = surfaceY(this.terrain, t.x) - surfaceY(this.terrain, nx);
+      if (rise > step * MATCH.maxClimb * 1.6) break;
+      t.x = nx;
+      left -= step;
+    }
+    if (Math.abs(t.x - start) < 6) {
+      t.x = start;
+      return false;
+    }
+    t.y = surfaceY(this.terrain, t.x);
+    t.angle = surfaceAngle(this.terrain, t.x);
+    return true;
+  }
+
+  /** Engineer wall: a mound of earth in front of the tank. Sent to clients like a crater. */
+  private raiseWall(t: Tank): Crater | null {
+    const x = Math.round(Math.min(WORLD.width - 20, Math.max(20, t.x + t.facing * ABILITY.wallAhead)) * 10) / 10;
+    const rules = digRules(this.init.mapId, this.wrecked);
+    const dug = carveCrater(this.terrain, { x, radius: ABILITY.wallRadius, depth: -ABILITY.wallHeight }, rules);
+    if (!dug) return null;
+    this.init.terrainVersion += 1;
+    for (const o of this.tanks.values()) {
+      if (!o.alive) continue;
+      o.y = surfaceY(this.terrain, o.x);
+      o.angle = surfaceAngle(this.terrain, o.x);
+    }
+    return { n: this.init.terrainVersion, x, y: Math.round(walkY(this.terrain, x) * 10) / 10, radius: ABILITY.wallRadius, depth: -ABILITY.wallHeight };
+  }
+
   private blocked(self: Tank, nx: number): boolean {
     for (const o of this.tanks.values()) {
       if (o === self || !o.alive) continue;
@@ -700,7 +914,7 @@ export class Match {
       t.facing = dir === 1 ? 1 : -1;
       t.aim = Math.round((180 - t.aim) * 10) / 10;
     }
-    let dist = MATCH.moveSpeed * dt;
+    let dist = MATCH.moveSpeed * classOf(t).speed * dt;
     let moved = false;
     while (dist > 1e-6 && t.fuel > 0) {
       const step = Math.min(2, dist);

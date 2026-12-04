@@ -55,7 +55,7 @@ describe('lobby rules', () => {
 
   it('needs a player on each team in team mode', () => {
     const settings = { ...defaultSettings(), mode: 'team' as const };
-    const mk = (id: string, team: 'blue' | 'red') => ({ id, name: id, isBot: true, role: 'player' as const, team, ready: true, connected: true });
+    const mk = (id: string, team: 'blue' | 'red') => ({ id, name: id, isBot: true, role: 'player' as const, team, ready: true, connected: true, tankClass: 'heavy' as const });
     expect(checkStart({ hostId: 'x', settings, players: [mk('a', 'blue'), mk('b', 'blue')] }).ok).toBe(false);
     expect(checkStart({ hostId: 'x', settings, players: [mk('a', 'blue'), mk('b', 'red')] }).ok).toBe(true);
   });

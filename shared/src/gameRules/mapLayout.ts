@@ -18,7 +18,7 @@ export const isVoid = (y: number): boolean => y >= VOID_Y - 1;
  */
 export interface Structure {
   id: number;
-  kind: 'tower' | 'bridge' | 'rope';
+  kind: 'tower' | 'bridge' | 'rope' | 'ship' | 'tomb' | 'crypt' | 'shrine';
   /** Inclusive column range. */
   from: number;
   to: number;
@@ -150,6 +150,93 @@ function junkyardLayout(): MapLayout {
   };
 }
 
+// ------------------------------------------------------------------ Phase 11 maps
+
+/** The bay in Pirate Cove (open sea between the beaches). */
+export const BAY: readonly [number, number] = [1480, 2120];
+
+function coveLayout(): MapLayout {
+  const base = terrainProfile('cove');
+  const gap = (x: number) => x > BAY[0] && x < BAY[1];
+  const ya = base(BAY[0]);
+  const yb = base(BAY[1]);
+  // The pirate ship's deck, moored across the bay: gangplank ramps at both ends, flat deck between.
+  const deck = 560;
+  const ship: Structure = {
+    id: 0, kind: 'ship', from: BAY[0] + 1, to: BAY[1] - 1, hp: 90,
+    top: (x) => {
+      const ra = smooth((x - BAY[0]) / 90);
+      const rb = smooth((BAY[1] - x) / 90);
+      const edge = x < (BAY[0] + BAY[1]) / 2 ? ya + (deck - ya) * ra : yb + (deck - yb) * rb;
+      return edge;
+    },
+    rubble: () => VOID_Y,
+  };
+  const structures = [ship];
+  return {
+    mapId: 'cove', base, gap, bottom: null, structures,
+    initial: (x) => initialWith(structures, x, () => (gap(x) ? VOID_Y : base(x))),
+  };
+}
+
+function graveyardLayout(): MapLayout {
+  const base = terrainProfile('graveyard');
+  const C = WORLD.width / 2;
+  const block = (id: number, kind: Structure['kind'], at: number, hw: number, height: number, hp: number): Structure => {
+    const roof = Math.min(base(at - hw), base(at + hw), base(at)) - height;
+    return {
+      id, kind, from: Math.round(at - hw), to: Math.round(at + hw), hp,
+      top: () => roof,
+      rubble: (x) => base(x) - 10 * (1 - ((x - at) / hw) ** 2),
+    };
+  };
+  const structures: Structure[] = [
+    block(0, 'tomb', 640, 14, 46, 18),
+    block(1, 'tomb', 1020, 16, 54, 20),
+    block(2, 'tomb', 1320, 13, 40, 16),
+    block(3, 'crypt', C, 80, 120, 80),
+    block(4, 'tomb', 2280, 13, 40, 16),
+    block(5, 'tomb', 2580, 16, 54, 20),
+    block(6, 'tomb', 2960, 14, 46, 18),
+  ];
+  return {
+    mapId: 'graveyard', base, gap: () => false, bottom: null, structures,
+    initial: (x) => initialWith(structures, x, () => base(x)),
+  };
+}
+
+/** Jungle Temple ravines, crossed by vine bridges. */
+export const RAVINES: readonly [number, number][] = [[880, 1020], [2580, 2720]];
+
+function templeLayout(): MapLayout {
+  const base = terrainProfile('temple');
+  const C = WORLD.width / 2;
+  const gap = (x: number) => RAVINES.some(([a, b]) => x > a && x < b);
+  const vines: Structure[] = RAVINES.map(([a, b], i) => {
+    const ya = base(a);
+    const yb = base(b);
+    return {
+      id: i, kind: 'rope', from: a + 1, to: b - 1, hp: 28,
+      top: (x: number) => {
+        const u = (x - a) / (b - a);
+        return ya + (yb - ya) * u + 16 * Math.sin(Math.PI * u);
+      },
+      rubble: () => VOID_Y,
+    };
+  });
+  const roof = base(C) - 70;
+  const shrine: Structure = {
+    id: 2, kind: 'shrine', from: C - 44, to: C + 44, hp: 70,
+    top: () => roof,
+    rubble: (x) => base(x) - 22 * (1 - ((x - C) / 44) ** 2),
+  };
+  const structures = [...vines, shrine];
+  return {
+    mapId: 'temple', base, gap, bottom: null, structures,
+    initial: (x) => initialWith(structures, x, () => (gap(x) ? VOID_Y : base(x))),
+  };
+}
+
 function initialWith(structures: readonly Structure[], x: number, ground: () => number): number {
   for (const s of structures) if (x >= s.from && x <= s.to) return s.top(x);
   return ground();
@@ -164,6 +251,9 @@ export function layoutFor(mapId: MapId): MapLayout {
   if (l) return l;
   if (mapId === 'islands') l = islandsLayout();
   else if (mapId === 'junkyard') l = junkyardLayout();
+  else if (mapId === 'cove') l = coveLayout();
+  else if (mapId === 'graveyard') l = graveyardLayout();
+  else if (mapId === 'temple') l = templeLayout();
   else {
     const base = terrainProfile(mapId);
     l = { mapId, base, gap: () => false, bottom: null, structures: [], initial: base };

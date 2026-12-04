@@ -1,11 +1,12 @@
 import type { AmmoId } from '../constants/ammo';
+import type { AbilityId, TankClassId } from '../constants/classes';
 import type { MatchInit, MatchSnapshot, PlayerRole, RoomSnapshot, SettingsPatch, TeamId } from '../types';
 
 /** Everything a client may ask the server to do. Clients send intentions, never outcomes. */
 export type ClientMessage =
-  | { type: 'create'; name: string; settings?: SettingsPatch; withBot?: boolean }
+  | { type: 'create'; name: string; settings?: SettingsPatch; withBot?: boolean; tankClass?: TankClassId }
   /** `spectate` joins as a watcher even when the room has a free seat. */
-  | { type: 'join'; code: string; name: string; spectate?: boolean }
+  | { type: 'join'; code: string; name: string; spectate?: boolean; tankClass?: TankClassId }
   /** Take back a seat after the connection dropped. The token came with 'joined'. */
   | { type: 'resume'; code: string; playerId: string; token: string }
   /** Lobby only: switch between playing and watching. */
@@ -28,6 +29,12 @@ export type ClientMessage =
   /** Fire with the current aim. One shot per turn. No ammo means the standard shell. */
   | { type: 'fire'; ammo?: AmmoId }
   | { type: 'endTurn' }
+  /** Lobby: pick your tank class. Host only: `botId` sets a bot's class instead. */
+  | { type: 'setClass'; tankClass: TankClassId; botId?: string }
+  /** Use one of your class abilities (your turn, while aiming). */
+  | { type: 'ability'; ability: AbilityId }
+  /** Steer your guided missile toward a world point, once per missile. */
+  | { type: 'steer'; x: number; y: number }
   /** The client noticed its terrain is out of date (it missed a crater). The server answers with the full state. */
   | { type: 'resync' };
 

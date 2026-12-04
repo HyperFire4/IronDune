@@ -1,4 +1,5 @@
 import type { AmmoId } from '../constants/ammo';
+import type { AbilityId, TankClassId } from '../constants/classes';
 import type { MapId, TeamId } from './room';
 
 export interface TankState {
@@ -22,6 +23,18 @@ export interface TankState {
   power: number;
   /** Specials left. Standard shells are unlimited and not listed. */
   stock: Partial<Record<AmmoId, number>>;
+  /** Tank class (Phase 11). */
+  cls: TankClassId;
+  /** Ability uses left this match. */
+  abilities: Partial<Record<AbilityId, number>>;
+  /** Shield up: damage taken is halved until this tank's next turn. */
+  shield: boolean;
+  /** An ability that changes this turn's shot (double, laser, missile), or null. */
+  armed: AbilityId | null;
+  /** True while a bonus shot (Double) is being aimed. */
+  bonus: boolean;
+  /** Fuel this tank gets each turn. */
+  fuelMax: number;
 }
 
 export type MatchPhase = 'aiming' | 'flight' | 'over';
@@ -34,6 +47,10 @@ export interface ShellState {
   vx: number;
   vy: number;
   ammo: AmmoId;
+  /** Guided missile that its owner can still steer once. */
+  steer?: boolean;
+  /** A guided missile that has turned: it flies straight, ignoring gravity and wind. */
+  guided?: boolean;
 }
 
 /**
@@ -71,6 +88,8 @@ export interface BlastEvent {
   hits: BlastHit[];
   /** Set when the blast dug into the ground. Clients carve the same hole into their own terrain. */
   crater: Crater | null;
+  /** Health given back (Repair). */
+  heal?: number;
 }
 
 /** What one player did over the match. Damage figures are the hit points actually taken off. */

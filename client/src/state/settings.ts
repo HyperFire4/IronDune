@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_PLAYER_NAME } from '@irondune/shared';
+import { DEFAULT_CLASS, DEFAULT_PLAYER_NAME, type TankClassId } from '@irondune/shared';
 
 /** Graphics quality. Auto picks Low on small or slower phones and High everywhere else. */
 export type GraphicsQuality = 'auto' | 'high' | 'low';
@@ -19,6 +19,8 @@ export interface UserSettings {
   liveMenu: boolean;
   /** Empty string = use the build-time / default server address. */
   serverUrl: string;
+  /** The tank class you pick in rooms (Phase 11). Remembered between visits. */
+  tankClass: TankClassId;
 }
 
 const KEY = 'irondune.settings.v1';
@@ -34,6 +36,7 @@ const defaults = (): UserSettings => ({
     typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
   serverUrl: '',
   liveMenu: true,
+  tankClass: DEFAULT_CLASS,
 });
 
 function load(): UserSettings {

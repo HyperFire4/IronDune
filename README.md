@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> **Version 1.0** (Phase 10, the final phase). Seven battlefields in 3D, seven shells, online rooms with spectators and reconnect, a bot with three skill levels, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet. Tank classes are left for a future update.
+> **Version 1.1** (Phase 11). Six tank classes with their own 3D models and abilities, eleven battlefields in 3D (four new fun maps), seven shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
 
 ## Run it
 ```bash
@@ -29,6 +29,8 @@ The barrel stays on the side your tank faces; to shoot the other way, drive that
 | Aim | drag, or Q / E angle and W / S power | drag |
 | Fire | Space | Fire button (fires the moment you touch it) |
 | Pick ammo | 1 to 7 | Ammo button next to Fire |
+| Class abilities | F (first) and G (second) | round blue buttons next to Ammo |
+| Steer a guided missile (Rocket) | click where it should go | tap where it should go |
 | End turn without firing | Enter | End turn button |
 | Zoom | mouse wheel | + / − buttons, or pinch with two fingers |
 | Camera | automatic | automatic |
@@ -246,3 +248,40 @@ opens and plays against the bot with no internet. When a new version is deployed
 The service worker is generated at build time by `client/pwa/vitePwa.ts` from `client/pwa/sw.template.js`; it only
 runs in the production build, never in `npm run dev`.
 
+
+## Phase 11: tank classes, four new maps, tidy phone HUD
+
+**Tank classes.** Each player picks a class in the room before the match (the "Your tank" cards). The host can set each
+bot's class in the player list, and bots start with a random one. The room rule **Tank classes** turns them off for a
+regular match where everyone drives the classic tank. All class numbers are one table: `TANK_CLASSES` in
+`shared/src/constants/classes.ts`.
+
+| Class | Size | Health | Notes | Ability (uses) |
+| --- | --- | --- | --- | --- |
+| Heavy | 1.28 | 150 | slow, 75% fuel, hits a bit harder | Shield ×2: halves damage taken until your next turn |
+| Scout | 0.78 | 75 | fast, double fuel, small target | Dash ×3: boost 300 forward, free of fuel |
+| Artillery | 1.08 | 80 | 20% more range, bigger blasts | Double shot ×1: a bonus shot right after the first lands |
+| Sniper | 0.94 | 90 | +35% damage, small blasts | Laser sight ×3: shows the whole path of this shot |
+| Rocket | 1.0 | 95 | all-rounder | Guided missile ×3: tap once in flight and it flies straight at that spot |
+| Engineer | 1.04 | 105 | all-rounder | Repair ×2 (+30 health), Dirt wall ×2 (a mound of earth in front) |
+
+Size is real: bigger tanks are bigger targets and their barrel is higher and longer, smaller ones are harder to hit.
+Each class has its own stylised 3D model (`client/src/entities/tankDesign.ts` for the shape, `tankKits.ts` for the
+class parts: armour slabs, wing, stabiliser spades, scope, missile pod, dozer blade and crane). They are merged into
+the tank's existing meshes, so they cost phones nothing extra. The bot uses every ability (shield when hurt, dash away
+from close enemies, double shot and laser once it has the range, steering its missiles on the way down, repairs and walls).
+
+**Four new fun maps.**
+- **Pirate Cove**: two beaches and a pirate ship moored across the bay. Blasts shove tanks; sink the ship and anyone on deck goes into the sea.
+- **Haunted Graveyard**: moonlit hills, tombstones and a crypt that block shots until smashed. Shells float a little (gravity 0.8) and the wind is stronger.
+- **Jungle Temple**: a stepped temple you can blast apart, a stone shrine on top, and vine bridges over two ravines. Blasts shove tanks.
+- **Thunderstorm Plains**: wind up to 18, rain, and every 3 turns lightning strikes near the tanks.
+
+Rules live in `shared/src/constants/maps.ts`, shapes in `shared/src/gameRules/terrain.ts` and `mapLayout.ts`, the look in
+`client/src/terrain/mapArt.ts` and the new set pieces in `client/src/terrain/landmarks11.ts`.
+
+**Phone HUD.** On touch screens the HUD is now see-through and split into a top strip (turn and timer, health and fuel
+bars in the middle, wind and small round icon buttons on the right) and a bottom row (round drive buttons on the left;
+abilities, ammo and a round Fire button on the right). Zoom buttons sit small on the left. The middle of the screen stays clear.
+
+Fixed on the way: rope bridges and other structures turned white once damaged (they now darken from their own colour).

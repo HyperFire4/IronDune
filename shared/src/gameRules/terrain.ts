@@ -98,6 +98,46 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
           4 * Math.sin((x * TAU) / 97)
         );
       };
+    case 'cove':
+      // Sandy beaches falling to the bay in the middle, with a cliff and a fort mound near each end.
+      return (x) => {
+        const u = Math.abs(x - C);
+        return (
+          610 -
+          130 * smooth((u - 320) / 900) +
+          30 * smooth((u - 260) / 120) -
+          60 * bump(u, 1500, 160) +
+          9 * Math.sin((x * TAU) / 400 + 0.5) +
+          4 * Math.sin((x * TAU) / 130)
+        );
+      };
+    case 'graveyard':
+      // Rolling moonlit hills: a hill each side, a hollow, then the crypt rise in the middle.
+      return (x) =>
+        560 -
+        85 * bump(x, C * 0.42, 260) -
+        85 * bump(x, C * 1.58, 260) +
+        60 * bump(x, C * 0.78, 200) +
+        60 * bump(x, C * 1.22, 200) -
+        40 * bump(x, C, 220) +
+        12 * Math.sin((x * TAU) / 300 + 0.9) +
+        5 * Math.sin((x * TAU) / 120);
+    case 'temple':
+      // Jungle floor with a stepped temple pyramid in the middle (diggable stone steps).
+      return (x) => {
+        const u = Math.abs(x - C);
+        let steps = 0;
+        for (let k = 0; k < 4; k += 1) steps += 40 * smooth((330 - k * 80 - u) / 52);
+        return 600 - steps + 10 * Math.sin((x * TAU) / 460 + 1.1) + 5 * Math.sin((x * TAU) / 150) - 40 * bump(x, 300, 140) - 40 * bump(x, WORLD.width - 300, 140);
+      };
+    case 'storm':
+      // Open grassy plains with long low hills: nowhere to hide from the sky.
+      return (x) =>
+        580 +
+        45 * Math.sin((x * TAU) / 1100 + 0.3) +
+        20 * Math.sin((x * TAU) / 420 + 1.7) +
+        6 * Math.sin((x * TAU) / 140) -
+        55 * bump(x, C, 260);
   }
 }
 

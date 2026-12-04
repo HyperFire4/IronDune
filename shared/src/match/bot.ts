@@ -1,5 +1,5 @@
-import { AIM, BOT_SKILLS, MAPS, MATCH, PLAYER_AMMO, WORLD, type AmmoId } from '../constants';
-import { mapGravity } from '../gameRules/ballistics';
+import { AIM, BOT_SKILLS, MAPS, MATCH, PLAYER_AMMO, WORLD, classOf, type AbilityId, type AmmoId } from '../constants';
+import { mapGravity, tankHitCenter } from '../gameRules/ballistics';
 import { isVoid } from '../gameRules/mapLayout';
 import { surfaceY } from '../gameRules/terrain';
 import type { BotSkill, MatchSnapshot, TankState } from '../types';
@@ -36,6 +36,7 @@ export class BotBrain {
 
   update(match: Match, botId: string, dt: number): void {
     const s = match.peek();
+    if (s.phase === 'flight') this.steerMissile(s, botId, match);
     if (s.currentId !== botId || s.phase !== 'aiming') return;
     if (s.turn !== this.turn) this.begin(s, botId, match);
 
@@ -92,18 +93,48 @@ export class BotBrain {
     const escape = this.escapeRoute(s, me, match);
     if (escape && me.fuel > 10) {
       this.dir = escape.dir;
-      this.driveFor = escape.dist / MATCH.moveSpeed;
+      this.driveFor = escape.dist / (MATCH.moveSpeed * classOf(me).speed);
       this.stage = 'drive';
       return;
     }
     if (this.random() < this.tune.wanderChance && me.fuel > 30) {
       this.dir = this.random() < 0.5 ? -1 : 1;
-      this.driveFor = (35 + this.random() * 110) / MATCH.moveSpeed;
+      this.driveFor = (35 + this.random() * 110) / (MATCH.moveSpeed * classOf(me).speed);
       this.stage = 'drive';
       return;
     }
+    this.useAbilities(s, me, botId, match);
     this.stage = 'aim';
-    this.makePlan(s, botId, match);
+    this.makePlan(match.peek(), botId, match);
+  }
+
+  /** Class abilities, used the way a sensible player would. */
+  private useAbilities(s: MatchSnapshot, me: TankState, botId: string, match: Match): void {
+    if (me.bonus) return;
+    const has = (a: AbilityId) => (me.abilities?.[a] ?? 0) > 0;
+    const use = (a: AbilityId) => match.useAbility(botId, a);
+    const target = s.tanks.find((t) => t.id === this.targetId && t.alive);
+    const dist = target ? Math.abs(target.x - me.x) : Infinity;
+    if (has('repair') && me.hp <= me.maxHp - 35 && this.random() < 0.85) use('repair');
+    if (has('shield') && (me.hp < me.maxHp * 0.6 || dist < 700) && this.random() < 0.5) use('shield');
+    if (has('wall') && target && dist < 1100 && this.random() < 0.25 && Math.sign(target.x - me.x) === me.facing) use('wall');
+    if (has('double') && this.attempts >= 1 && this.random() < 0.55) use('double');
+    if (has('laser') && this.attempts >= 1 && this.random() < 0.45) use('laser');
+    if (has('missile') && this.random() < 0.45) use('missile');
+    // Scouts dash away from an enemy that got too close.
+    if (has('dash') && target && dist < 650 && Math.sign(me.x - target.x) === me.facing && this.random() < 0.6) use('dash');
+  }
+
+  /** A guided missile in flight: on the way down, the bot turns it toward its target (roughly). */
+  private steerMissile(s: MatchSnapshot, botId: string, match: Match): void {
+    const m = s.shells.find((v) => v.owner === botId && v.steer);
+    if (!m || m.vy < 0) return;
+    const target = s.tanks.find((t) => t.id === this.targetId && t.alive);
+    if (!target) return;
+    const c = tankHitCenter(match.init.terrain, target);
+    if (Math.hypot(c.x - m.x, c.y - m.y) > 1400) return;
+    const miss = this.noise() * this.tune.angleError * 6;
+    match.steer(botId, c.x + miss, c.y + 6);
   }
 
   private makePlan(s: MatchSnapshot, botId: string, match: Match): void {
@@ -128,6 +159,8 @@ export class BotBrain {
     // Human-sized error that fades as the bot zeroes in on the same enemy, but never fully (see BOT_SKILLS).
     let k = Math.max(this.tune.errorFloor, 1 - this.tune.zeroIn * this.attempts);
     if (this.random() < this.tune.fumbleChance) k *= 2;
+    // A laser sight shows the bot its exact path too.
+    if (me.armed === 'laser') k *= 0.3;
     this.attempts += 1;
     this.plan = {
       angle: Math.min(AIM.maxAngle, Math.max(AIM.minAngle, ideal.angle + this.noise() * this.tune.angleError * k)),

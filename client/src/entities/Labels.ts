@@ -64,7 +64,7 @@ export class Labels {
       const v = views.get(t.id);
       if (!v) continue;
       const tag = this.tag(t);
-      const p = project(v.x, -v.y + 60, 0);
+      const p = project(v.x, -v.y + 60 * v.size, 0);
       const show = (t.alive || v.winner) && p !== null;
       if (!show) {
         if (tag.shown !== 'none') {
