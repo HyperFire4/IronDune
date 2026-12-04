@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AIM, AMMO, MAPS, PLAYER_COLORS, TEAM_LABEL, type TankState } from '@irondune/shared';
-import { aimControl, useAimDraft, type AimDraft } from '../network/aimControl';
+import { aimControl, useAimDraft } from '../network/aimControl';
 import { matchStore, useMatchState } from '../network/matchStore';
 import { isTouchDevice, useFullscreen } from '../platform/fullscreen';
 import { useSession } from '../state/session';
 import { AmmoPicker } from './AmmoPicker';
 import { Button } from './Button';
+import { Coach } from './Coach';
 import { Dialog } from './Dialog';
 import { GraphicsField, SoundFields } from './InfoDialogs';
 import { updateSettings, useSettings } from '../state/settings';
@@ -55,26 +56,6 @@ function WindGauge({ wind }: { wind: number }) {
   );
 }
 
-const TIP_KEY = 'irondune.aimTip';
-const readFlag = () => { try { return localStorage.getItem(TIP_KEY) === '1'; } catch { return false; } };
-
-/** Shown on touch devices until the player has aimed once. */
-function AimTip({ show }: { show: boolean }) {
-  const draft = useAimDraft();
-  const [done, setDone] = useState(readFlag);
-  const first = useRef<AimDraft | null>(null);
-  useEffect(() => {
-    if (!show || done || !draft) return;
-    if (!first.current) { first.current = draft; return; }
-    if (draft.angle !== first.current.angle || draft.power !== first.current.power) {
-      setDone(true);
-      try { localStorage.setItem(TIP_KEY, '1'); } catch { /* private mode */ }
-    }
-  }, [show, done, draft]);
-  if (!show || done || !draft) return null;
-  return <p className="aim-tip" role="status">Drag your thumb on the battlefield to aim.<br />Up / down = angle · side to side = power</p>;
-}
-
 /** Angle and power for the shot being lined up, next to the Fire button where a thumb can see it. */
 function AimReadout() {
   const draft = useAimDraft();
@@ -121,7 +102,7 @@ function HoldButton({ label, move, children }: { label: string; move: -1 | 1; ch
 
 export function Hud() {
   const state = useMatchState();
-  const { room, playerId, leaveRoom, send } = useSession();
+  const { room, playerId, kind, leaveRoom, send } = useSession();
   const [menu, setMenu] = useState(false);
   const [banner, setBanner] = useState<number | null>(null);
   const turn = state?.turn ?? 0;
@@ -230,7 +211,7 @@ export function Hud() {
           <HoldButton label="Drive right" move={1}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8" /></svg></HoldButton>
         </div>
       )}
-      <AimTip show={canAct && touch} />
+      {kind === 'local' && mine && <Coach state={state} selfId={playerId} active={canAct} />}
       <p className="hud__hint">
         {canAct
           ? 'Drag to aim: up / down = angle, forward / back = power · Shift = fine · 1–7 ammo · Space fires · A / D drive · Enter ends turn'

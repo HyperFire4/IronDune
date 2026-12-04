@@ -32,6 +32,15 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Phones, tablets and Low graphics: shorter music loops, a lighter reverb and bigger audio
+   * buffers. Small buffers on a busy phone are what made the sound crackle in Phase 9.
+   */
+  get lite(): boolean {
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    return coarse || getSettings().graphics === 'low';
+  }
+
   get ready(): boolean {
     return this.ctx !== null && this.ctx.state === 'running';
   }
@@ -43,7 +52,8 @@ export class AudioEngine {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return;
       try {
-        this.ctx = new Ctor({ latencyHint: 'interactive' });
+        // 'playback' asks for larger buffers: a few more milliseconds of delay, no dropouts.
+        this.ctx = new Ctor({ latencyHint: this.lite ? 'playback' : 'interactive' });
       } catch {
         return;
       }
@@ -69,15 +79,20 @@ export class AudioEngine {
     limiter.ratio.value = 6;
     limiter.attack.value = 0.003;
     limiter.release.value = 0.25;
+    // After the compressor, a soft clipper: whatever gets through is rounded off, never hard-clipped
+    // (a hard clip is the "crack" you hear when a nuke lands on top of the music).
+    const clip = ctx.createWaveShaper();
+    clip.curve = softClipCurve();
+    clip.oversample = 'none';
     this.master = ctx.createGain();
-    this.master.connect(limiter).connect(ctx.destination);
+    this.master.connect(limiter).connect(clip).connect(ctx.destination);
     this.duck = ctx.createGain();
     this.music = ctx.createGain();
     this.music.connect(this.duck).connect(this.master);
     this.sfx = ctx.createGain();
     this.sfx.connect(this.master);
     this.reverb = ctx.createConvolver();
-    this.reverb.buffer = this.impulse(2.4, 2.6);
+    this.reverb.buffer = this.lite ? this.impulse(1.1, 2.4, 1) : this.impulse(2.4, 2.6, 2);
     this.reverbIn = ctx.createGain();
     this.reverbIn.gain.value = 0.35;
     this.reverbIn.connect(this.reverb).connect(this.sfx);
@@ -134,16 +149,27 @@ export class AudioEngine {
   }
 
   /** A synthetic room: decaying stereo noise. */
-  private impulse(seconds: number, decay: number): AudioBuffer {
+  private impulse(seconds: number, decay: number, channels: number): AudioBuffer {
     const ctx = this.ctx!;
     const len = Math.round(ctx.sampleRate * seconds);
-    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch += 1) {
+    const buf = ctx.createBuffer(channels, len, ctx.sampleRate);
+    for (let ch = 0; ch < channels; ch += 1) {
       const d = buf.getChannelData(ch);
       for (let i = 0; i < len; i += 1) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** decay;
     }
     return buf;
   }
+}
+
+/** tanh-shaped curve: unity for normal levels, bends smoothly toward ±1 for peaks. */
+function softClipCurve(): Float32Array<ArrayBuffer> {
+  const n = 2048;
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const x = (i / (n - 1)) * 2 - 1;
+    c[i] = Math.abs(x) < 0.6 ? x : Math.sign(x) * (0.6 + 0.4 * Math.tanh((Math.abs(x) - 0.6) / 0.4));
+  }
+  return c;
 }
 
 export const audio = new AudioEngine();

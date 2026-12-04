@@ -2,6 +2,8 @@ export type GameMode = 'ffa' | 'team';
 export type TeamId = 'blue' | 'red';
 export type MapId = 'desert' | 'snowfield' | 'canyon' | 'islands' | 'moon' | 'junkyard' | 'volcano';
 export type AmmoPreset = 'standard' | 'abundant';
+/** How well the computer opponents aim and choose their ammo. */
+export type BotSkill = 'easy' | 'normal' | 'hard';
 export type PlayerRole = 'player' | 'spectator';
 export type RoomStatus = 'lobby' | 'in-match';
 
@@ -15,6 +17,8 @@ export interface RoomSettings {
   /** Seconds per turn, 0 = no limit. */
   turnSeconds: number;
   wind: boolean;
+  /** Computer opponents' skill. */
+  botSkill: BotSkill;
 }
 
 /** A settings change sent by the host. teamSizes may be partial. */

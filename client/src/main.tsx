@@ -13,6 +13,10 @@ import { SessionProvider } from './state/session';
 import { audio } from './audio/engine';
 import { click } from './audio/sfx';
 import './audio/music';
+import { registerServiceWorker } from './platform/pwa';
+
+// Keep a copy of the game on the device, so it opens and plays against the bot with no internet.
+registerServiceWorker();
 
 // Browsers only allow sound after the player touches the page. Every touch is a chance to start it.
 for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) {

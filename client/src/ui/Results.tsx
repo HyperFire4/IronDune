@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PLAYER_COLORS, TEAM_IDS, TEAM_LABEL, type MatchResult, type MatchSnapshot, type PlayerStats, type TankState, type TeamId } from '@irondune/shared';
-import { useMatchState } from '../network/matchStore';
+import { useMatchInit, useMatchState } from '../network/matchStore';
+import { recordMatch, useCareer } from '../state/career';
 import { useSession } from '../state/session';
 import { Button } from './Button';
 
@@ -78,6 +79,15 @@ export function Results() {
   const result = state?.result ?? null;
   const [stage, setStage] = useState<'banner' | 'results'>('banner');
   const [hidden, setHidden] = useState(false);
+  const init = useMatchInit();
+  const career = useCareer();
+
+  // Count the match in this device's service record (once; see state/career.ts).
+  useEffect(() => {
+    if (!result || !state || !room || !playerId || !init) return;
+    const humans = room.players.filter((p) => !p.isBot && p.role === 'player').length;
+    recordMatch(`${room.code}:${init.matchId}:${result.turns}:${result.seconds}`, room.settings.mapId, state, result, playerId, humans === 1);
+  }, [result, state, room, playerId, init]);
 
   useEffect(() => {
     setStage('banner');
@@ -119,6 +129,12 @@ export function Results() {
           <h2 className="results__title">{title}</h2>
           <p className="results__sub">{sub}</p>
           <p className="results__meta">{result.turns} turns · {clock(result.seconds)}</p>
+          {career.matches > 0 && state.tanks.some((t) => t.id === playerId) && (
+            <p className="results__meta">
+              Your record: {career.wins} {career.wins === 1 ? 'win' : 'wins'} in {career.matches} {career.matches === 1 ? 'match' : 'matches'}
+              {career.streak > 1 ? ` · ${career.streak} wins in a row` : ''}
+            </p>
+          )}
         </header>
 
         <div className="results__scroll">

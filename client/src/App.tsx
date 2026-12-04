@@ -7,6 +7,7 @@ import { MatchScreen } from './ui/MatchScreen';
 import { BusyOverlay, ReconnectBanner, Toast } from './ui/Overlays';
 import { CreditsDialog, HowToDialog, SettingsDialog } from './ui/InfoDialogs';
 import { PlayDialog } from './ui/PlayDialog';
+import { RecordDialog } from './ui/RecordDialog';
 import type { Panel } from './ui/panels';
 
 export default function App() {
@@ -30,6 +31,13 @@ export default function App() {
   // The menu and lobby have their own theme; each battlefield has its own tune.
   const track = !room || room.status === 'lobby' ? 'menu' : room.settings.mapId;
   useEffect(() => music.play(track), [track]);
+  // Render the chosen battlefield's tune while still in the lobby, so it is ready when the match starts.
+  const lobbyMap = room?.status === 'lobby' ? room.settings.mapId : null;
+  useEffect(() => {
+    if (!lobbyMap) return;
+    const t = setTimeout(() => music.prepare(lobbyMap), 1500); // not on every click through the maps
+    return () => clearTimeout(t);
+  }, [lobbyMap]);
 
   const close = useCallback(() => setPanel(null), []);
 
@@ -42,6 +50,7 @@ export default function App() {
       {!room && panel?.kind === 'howto' && <HowToDialog onClose={close} />}
       {!room && panel?.kind === 'settings' && <SettingsDialog onClose={close} />}
       {!room && panel?.kind === 'credits' && <CreditsDialog onClose={close} />}
+      {!room && panel?.kind === 'record' && <RecordDialog onClose={close} />}
       <BusyOverlay />
       <ReconnectBanner />
       <Toast />

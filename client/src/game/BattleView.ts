@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AMMO, HAZARD_OWNER, MAPS, WORLD, mapGravity, surfaceY, walkY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { AMMO, HAZARD_OWNER, MAPS, WORLD, mapGravity, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
 import * as sfx from '../audio/sfx';
 import { music } from '../audio/music';
 import { AimOverlay } from '../entities/AimOverlay';
@@ -22,6 +22,7 @@ import { makeProps } from '../terrain/props';
 import { Weather } from '../terrain/weather';
 import { BattleInput } from './BattleInput';
 import { CameraRig } from './CameraRig';
+import { FlightFrame } from './flightFrame';
 import type { Quality } from './quality';
 
 const TAN = Math.tan(((FOV / 2) * Math.PI) / 180);
@@ -73,6 +74,9 @@ export class BattleView {
   private raf = 0;
   private lastTime = 0;
   private clock = 0;
+  private readonly flight = new FlightFrame();
+  /** Set by the resize observer; the resize itself happens once, at the next frame. */
+  private resizePending = false;
   private lastTurn = -1;
   private primed = false;
   private lastBlast = 0;
@@ -135,7 +139,7 @@ export class BattleView {
     this.rig.shift = opts.showcase?.shift ?? 0;
     this.input = this.showcase ? null : new BattleInput(this.stage.canvas, (f) => this.rig.zoomBy(f), () => this.selfFacing());
 
-    this.observer = new ResizeObserver(() => this.resize());
+    this.observer = new ResizeObserver(() => (this.resizePending = true));
     this.observer.observe(host);
     this.resize();
     this.rig.zoom = this.rig.zoomTarget = this.rig.defaultZoom() * (this.showcase ? 0.85 : 1);
@@ -173,8 +177,11 @@ export class BattleView {
   }
 
   private resize(): void {
+    this.resizePending = false;
     const w = this.host.clientWidth || 800;
     const h = this.host.clientHeight || 600;
+    // Phones fire many resizes while the address bar slides or the phone turns: only real changes count.
+    if (w === this.width && h === this.height) return;
     this.width = w;
     this.height = h;
     this.stage.resize(w, h);
@@ -218,6 +225,7 @@ export class BattleView {
     this.lastTime = now;
     this.clock += dt;
     this.watchSpeed(now);
+    if (this.resizePending) this.resize();
     const time = now;
     const state = this.store.getState();
 
@@ -248,7 +256,7 @@ export class BattleView {
       this.playBlasts(state);
       this.playMap(state, dt);
       this.playVictory(state);
-      const target = this.cameraTarget(state);
+      const target = this.cameraTarget(state, dt);
       if (target) this.rig.follow(target.x, target.y, target.speed, dt);
     }
 
@@ -527,19 +535,11 @@ export class BattleView {
   }
 
   /** What the camera should look at, and how eagerly. */
-  private cameraTarget(state: MatchSnapshot): { x: number; y: number; speed: number } | null {
+  private cameraTarget(state: MatchSnapshot, dt: number): { x: number; y: number; speed: number } | null {
     // Several shells in the air (trident, cluster, airstrike): watch the middle of the group.
     const flying = state.shells.flatMap((s) => (this.shells.has(s.id) ? [this.shells.get(s.id)!] : []));
-    if (flying.length) {
-      const x = flying.reduce((a, v) => a + v.x, 0) / flying.length;
-      const top = Math.min(...flying.map((v) => v.y));
-      // Keep the ground under the shells in the picture too: high lobs pull the camera back.
-      const ground = walkY(this.match.terrain, Math.min(WORLD.width, Math.max(0, x)));
-      const span = ground - top;
-      this.rig.autoZoom = span > 300 ? this.rig.fitHeight(span + 120) : null;
-      return { x, y: span > 300 ? (top + ground) / 2 + 40 : (top + ground * 0.25) / 1.25, speed: 6 };
-    }
-    this.rig.autoZoom = null;
+    const flight = this.flight.update(this.rig, this.match.terrain, flying, this.clock, dt);
+    if (flight) return { ...flight, speed: 5 };
     if (this.focus && this.clock < this.focus.until) return { x: this.focus.x, y: this.focus.y, speed: 4 };
     if (state.result) {
       const w = this.winners.length ? this.views.get(this.winners[0]!) : undefined;

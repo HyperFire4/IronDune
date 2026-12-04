@@ -5,6 +5,8 @@ import { updateSettings, useSettings } from '../state/settings';
 import { Button } from './Button';
 import { Segmented, Toggle } from './controls';
 import { Dialog } from './Dialog';
+import { coachDone, setCoachDone } from './Coach';
+import { useState } from 'react';
 
 /** Low / High graphics. Used in the main Settings and in the match menu. */
 export function GraphicsField() {
@@ -96,6 +98,7 @@ export function HowToDialog({ onClose }: { onClose: () => void }) {
             <li><b>Drive:</b> the arrow pads, or A and D. Driving uses fuel.</li>
             <li><b>Fire:</b> the Fire button or Space. One shot a turn.</li>
             <li><b>Wind</b> (top right) pushes every shell. Read it before you shoot.</li>
+            <li><b>Zoom:</b> the + and − buttons, pinch with two fingers, or the mouse wheel.</li>
           </ul>
         </section>
         <section>
@@ -107,6 +110,13 @@ export function HowToDialog({ onClose }: { onClose: () => void }) {
           </ul>
         </section>
         <section>
+          <h3>Practice</h3>
+          <ul>
+            <li><b>Play vs bot</b> works with no internet at all. Choose the bot's skill (Easy, Normal, Hard) in the room rules.</li>
+            <li>Add more bots, or play Team vs team with bots on both sides.</li>
+          </ul>
+        </section>
+        <section>
           <h3>Online</h3>
           <ul>
             <li>Create a room and share the four letter code, or send the invite link.</li>
@@ -115,7 +125,20 @@ export function HowToDialog({ onClose }: { onClose: () => void }) {
           </ul>
         </section>
       </div>
-      <div className="dialog__actions"><Button variant="primary" onClick={onClose}>Got it</Button></div>
+      <div className="dialog__actions">
+        <ReplayTutorial />
+        <Button variant="primary" onClick={onClose}>Got it</Button>
+      </div>
     </Dialog>
+  );
+}
+
+/** Brings the first-match tips back for the next match against the bot. */
+function ReplayTutorial() {
+  const [armed, setArmed] = useState(() => !coachDone());
+  return (
+    <Button variant="ghost" disabled={armed} onClick={() => { setCoachDone(false); setArmed(true); }}>
+      {armed ? 'Tutorial on for your next bot match' : 'Replay the tutorial'}
+    </Button>
   );
 }

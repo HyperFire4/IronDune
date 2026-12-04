@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> Status: **Phase 6 of 8** (special ammo, bigger maps, smoother controls, fairer bot). You can drive, aim, set power and fire. Shells fly with real physics (gravity and wind), explosions deal damage, tanks get destroyed, and the bot aims and shoots back. A match ends when one side is left, with a victory moment, a results screen with per-player stats, and a rematch button.
+> **Version 1.0** (Phase 10, the final phase). Seven battlefields in 3D, seven shells, online rooms with spectators and reconnect, a bot with three skill levels, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet. Tank classes are left for a future update.
 
 ## Run it
 ```bash
@@ -72,22 +72,25 @@ The server is authoritative, and all authoritative logic lives in `shared/` with
 
 ## Roadmap
 1. Foundation, menu, rooms (done)
-2. Lobby polish and ready system (largely done early)
+2. Lobby polish and ready system (done)
 3. Battlefield, tank movement, camera (done)
 4. Turns, aiming, projectiles, standard shell, **bot AI** (done)
 5. Results screen, damage feedback polish, victory flow, rematch (done)
 6. Special ammo, bigger maps, smoother controls, fairer bot (done)
 7. Full 3D graphics remake, bigger maps, Low/High graphics setting (done)
 8. Spectators, reconnection, new home screen, better explosions, graphics polish (done)
-9. Audio, tank classes, final polish
+9. Fun maps, audio, finished backgrounds (done)
+10. Release: mobile camera and sound fixes, bot skill, tutorial, service record, offline app (done, version 1.0)
+
+Not built, on purpose: tank classes (the tank's look is already data in `client/src/entities/tankDesign.ts`, ready for it).
 
 See `docs/DEPLOYMENT.md` to put it online for free.
 
-## How the 2.5D look works
-Gameplay is a flat 2D side view: physics and the server know nothing about depth. The depth is painted:
-the ground is drawn as a lit slab with a visible top surface that tanks stand on and a sliced front face with strata;
-tanks are shaded parts with a visible roof face and a ground shadow; three parallax ridge layers sit behind
-the action and dark silhouettes pass in front. Art per map lives in `client/src/terrain/mapArt.ts`.
+## How the 3D battlefield works
+Gameplay is still a flat 2D side view: physics and the server know nothing about depth. The client draws it in 3D
+with Three.js (`client/src/game`, `render`, `terrain`, `entities`): a ground slab with a cut face, tanks, props,
+far scenery and weather, seen by a fixed side-on camera that follows the action. Art per map lives in
+`client/src/terrain/mapArt.ts`.
 
 ## How combat works (Phase 4)
 A turn: drive, aim, set power, fire. One shell per turn. While it flies, controls lock and the turn timer pauses.
@@ -210,3 +213,36 @@ engine, collapse, eruption, lava, falls, turn chime, timer ticks, victory and de
 each map and the menu has its own key, tempo, instruments and drums, and writes a new melody every few bars).
 Sound starts on the first tap or click (browsers require it). Settings and the match menu have Master, Music and
 Effects sliders and a Mute switch; the speaker button in the battle corner mutes quickly. The home screen battle is silent.
+
+## Phase 10: version 1.0
+
+**Mobile camera fix.** On Sky Islands, Junkyard City and Volcano the camera used to zoom in and out while a shell flew.
+It measured the ground straight under the shell every frame, and over a gap, the river or a rooftop that ground jumped by
+hundreds of units, flipping a zoom threshold on and off. Now (`client/src/game/flightFrame.ts`) gaps are ignored, the
+ground line is smoothed, the camera only pulls back during a shot (never pushes in mid-flight), and after the shell lands
+it holds a moment and eases back in slowly. On phones, the many resize events while the address bar slides are merged
+into one per frame and ignored when nothing really changed.
+
+**Sound fix.** The music used to be played live: hundreds of oscillators a minute, scheduled from the same thread that
+draws the 3D battle. On a busy phone the audio ran dry and crackled. Now each tune is rendered once, ahead of time, into a
+loop (`client/src/audio/musicSynth.ts`, off the main thread, while you are in the lobby or loading) and played back as one
+looping buffer. It still gets new melodies every time it is rendered. On phones and on Low graphics the loop is shorter
+and lighter, the reverb is shorter, the audio buffers are bigger (`latencyHint: 'playback'`), and there is a cap on how
+many effects can start at once. A soft clipper after the limiter rounds off peaks instead of cracking.
+
+**Bot skill.** Easy, Normal or Hard in the room rules (`BOT_SKILLS` in `shared/src/constants/match.ts`). Normal is the
+Phase 6 bot. Hard aims tighter, reads the wind better and uses specials more; it still misses now and then.
+
+**First-match tutorial.** Three short tips in your first match against the bot: aim, fire, then what to try next. They move
+on as you do each thing and can be skipped. How to play has a "Replay the tutorial" button.
+
+**Service record.** The home screen's Record button shows your totals on this device: matches, wins, wins against the bot,
+accuracy, damage, kills, best match, longest win streak and favourite battlefield. The results screen shows your record
+too. Stored in the browser only (`client/src/state/career.ts`).
+
+**Install it, play offline.** The site is now an installable app (Android: Install app / Add to Home screen; iPhone:
+Share, then Add to Home Screen). After one visit the whole game is saved on the device by a service worker, so it
+opens and plays against the bot with no internet. When a new version is deployed, the home screen offers a Reload.
+The service worker is generated at build time by `client/pwa/vitePwa.ts` from `client/pwa/sw.template.js`; it only
+runs in the production build, never in `npm run dev`.
+

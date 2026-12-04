@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   ammoPreset: 'standard',
   turnSeconds: 30,
   wind: true,
+  botSkill: 'normal',
 };
 
 export const BOT_NAMES = [

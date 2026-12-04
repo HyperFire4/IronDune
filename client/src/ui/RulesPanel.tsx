@@ -72,6 +72,12 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
           options={LIMITS.turnSecondsOptions.map((n) => ({ value: n, label: n === 0 ? 'No limit' : `${n}s` }))} />
       </div>
 
+      <div className="rule">
+        <span className="rule__label">Bot skill</span>
+        <Segmented label="Bot skill" value={s.botSkill ?? 'normal'} disabled={off} onChange={(botSkill) => set({ botSkill })}
+          options={[{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }]} />
+      </div>
+
       <Toggle label="Wind" checked={s.wind} disabled={off} onChange={(wind) => set({ wind })} />
     </section>
   );

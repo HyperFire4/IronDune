@@ -1,8 +1,8 @@
-import { AIM, BOT, MAPS, MATCH, PLAYER_AMMO, WORLD, type AmmoId } from '../constants';
+import { AIM, BOT_SKILLS, MAPS, MATCH, PLAYER_AMMO, WORLD, type AmmoId } from '../constants';
 import { mapGravity } from '../gameRules/ballistics';
 import { isVoid } from '../gameRules/mapLayout';
 import { surfaceY } from '../gameRules/terrain';
-import type { MatchSnapshot, TankState } from '../types';
+import type { BotSkill, MatchSnapshot, TankState } from '../types';
 import { dangerRadius, planShot, type ShotPlan } from './aiming';
 import type { Match } from './Match';
 
@@ -28,7 +28,11 @@ export class BotBrain {
   private lastTarget: string | null = null;
   private ammo: AmmoId = 'standard';
 
-  constructor(private readonly random: () => number) {}
+  constructor(private readonly random: () => number, public skill: BotSkill = 'normal') {}
+
+  private get tune() {
+    return BOT_SKILLS[this.skill];
+  }
 
   update(match: Match, botId: string, dt: number): void {
     const s = match.peek();
@@ -92,7 +96,7 @@ export class BotBrain {
       this.stage = 'drive';
       return;
     }
-    if (this.random() < 0.4 && me.fuel > 30) {
+    if (this.random() < this.tune.wanderChance && me.fuel > 30) {
       this.dir = this.random() < 0.5 ? -1 : 1;
       this.driveFor = (35 + this.random() * 110) / MATCH.moveSpeed;
       this.stage = 'drive';
@@ -113,7 +117,7 @@ export class BotBrain {
     const spare = (t: TankState) => t.id === me.id || (me.team !== null && t.team === me.team);
     this.ammo = this.chooseAmmo(me, target);
     // It reads the wind like a person would: roughly, not exactly.
-    const wind = s.wind * (1 + this.noise() * BOT.windMisread);
+    const wind = s.wind * (1 + this.noise() * this.tune.windMisread);
     const g = mapGravity(match.init.mapId);
     let ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare, this.ammo, g);
     if (this.ammo !== 'standard' && this.endangersFriends(ideal, s.tanks, spare)) {
@@ -121,13 +125,13 @@ export class BotBrain {
       this.ammo = 'standard';
       ideal = planShot(match.init.terrain, me, target, s.tanks, wind, spare, 'standard', g);
     }
-    // Human-sized error that fades as the bot zeroes in on the same enemy, but never fully (see BOT).
-    let k = Math.max(BOT.errorFloor, 1 - BOT.zeroIn * this.attempts);
-    if (this.random() < BOT.fumbleChance) k *= 2;
+    // Human-sized error that fades as the bot zeroes in on the same enemy, but never fully (see BOT_SKILLS).
+    let k = Math.max(this.tune.errorFloor, 1 - this.tune.zeroIn * this.attempts);
+    if (this.random() < this.tune.fumbleChance) k *= 2;
     this.attempts += 1;
     this.plan = {
-      angle: Math.min(AIM.maxAngle, Math.max(AIM.minAngle, ideal.angle + this.noise() * BOT.angleError * k)),
-      power: Math.min(AIM.maxPower, Math.max(AIM.minPower, ideal.power + this.noise() * BOT.powerError * k)),
+      angle: Math.min(AIM.maxAngle, Math.max(AIM.minAngle, ideal.angle + this.noise() * this.tune.angleError * k)),
+      power: Math.min(AIM.maxPower, Math.max(AIM.minPower, ideal.power + this.noise() * this.tune.powerError * k)),
       score: ideal.score,
       impact: ideal.impact,
     };
@@ -161,7 +165,7 @@ export class BotBrain {
     if (has('nuke') && this.attempts >= 1 && target.hp >= 45 && dist > dangerRadius('nuke') * 1.4 && this.random() < 0.6) {
       return 'nuke';
     }
-    if (this.random() < 0.5) return 'standard';
+    if (this.random() < 1 - this.tune.specialChance) return 'standard';
     const pool = left.filter((a) => a !== 'nuke' && (a !== 'airstrike' || this.attempts >= 1));
     if (pool.length === 0) return 'standard';
     return pool[Math.floor(this.random() * pool.length)]!;

@@ -96,7 +96,8 @@ export class CameraRig {
 
   update(dt: number): void {
     const want = this.autoZoom !== null ? Math.min(this.zoomTarget, this.autoZoom) : this.zoomTarget;
-    this.zoom += (want - this.zoom) * (1 - Math.exp(-dt * (want < this.zoom ? 5 : 3)));
+    // Pull back briskly, come back in gently (a fast push-in reads as the camera "pumping").
+    this.zoom += (want - this.zoom) * (1 - Math.exp(-dt * (want < this.zoom ? 4 : 1.8)));
     this.clamp();
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.shakeTime += dt;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useResumeTicket } from '../network/resume';
+import { applyUpdate, useUpdateReady } from '../platform/pwa';
 import { useServerStatus, type ServerState } from '../network/serverStatus';
 import { useSession } from '../state/session';
 import { useSettings } from '../state/settings';
@@ -41,12 +42,27 @@ const SERVER_TEXT: Record<ServerState, string> = {
   offline: 'Server unreachable',
 };
 
+/** Offered when a newer version of the game has been downloaded in the background. */
+function UpdateStrip() {
+  const ready = useUpdateReady();
+  if (!ready) return null;
+  return (
+    <div className="rejoin" role="status">
+      <div>
+        <p className="rejoin__title">A new version of Irondune is ready</p>
+        <p className="rejoin__sub">Reload to get it. Takes a second.</p>
+      </div>
+      <Button variant="primary" small onClick={applyUpdate}>Reload</Button>
+    </div>
+  );
+}
+
 function ServerPill() {
   const { state, rooms, retry } = useServerStatus();
   return (
     <div className="spill" data-state={state} role="status">
       <i aria-hidden="true" />
-      <span>{SERVER_TEXT[state]}{state === 'online' && rooms ? ` · ${rooms} room${rooms === 1 ? '' : 's'} open` : ''}</span>
+      <span>{state === 'offline' && typeof navigator !== 'undefined' && !navigator.onLine ? 'No internet · Play vs bot still works' : SERVER_TEXT[state]}{state === 'online' && rooms ? ` · ${rooms} room${rooms === 1 ? '' : 's'} open` : ''}</span>
       {state === 'offline' && <button type="button" onClick={retry}>Retry</button>}
     </div>
   );
@@ -112,6 +128,7 @@ export function MainMenu({ onOpen }: { onOpen: (p: Panel) => void }) {
 
       <div className="menu__column">
         <Logo />
+        <UpdateStrip />
         {ticket && (
           <div className="rejoin">
             <div>
@@ -129,6 +146,7 @@ export function MainMenu({ onOpen }: { onOpen: (p: Panel) => void }) {
         </nav>
         <div className="menu__minor">
           <Button variant="ghost" onClick={() => onOpen({ kind: 'howto' })}>How to play</Button>
+          <Button variant="ghost" onClick={() => onOpen({ kind: 'record' })}>Record</Button>
           <Button variant="ghost" onClick={() => onOpen({ kind: 'settings' })}>Settings</Button>
           <Button variant="ghost" onClick={() => onOpen({ kind: 'credits' })}>Credits</Button>
         </div>
@@ -137,7 +155,7 @@ export function MainMenu({ onOpen }: { onOpen: (p: Panel) => void }) {
       <footer className="menu__foot">
         <ServerPill />
         {showingLive && caption && <p className="menu__caption"><span className="menu__rec" aria-hidden="true" />Live · {caption}</p>}
-        <p className="menu__ver">Build 0.9</p>
+        <p className="menu__ver">Version 1.0</p>
       </footer>
     </main>
   );

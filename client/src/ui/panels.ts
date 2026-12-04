@@ -6,4 +6,5 @@ export type Panel =
   | { kind: 'settings' }
   | { kind: 'howto' }
   | { kind: 'credits' }
+  | { kind: 'record' }
   | null;

@@ -20,14 +20,24 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const lastAt = new Map<string, number>();
 function allow(key: string, gapMs: number): boolean {
   const now = performance.now();
-  if (now - (lastAt.get(key) ?? -1e9) < gapMs) return false;
+  // Phones get fewer overlapping copies: each sound is a handful of audio nodes.
+  if (now - (lastAt.get(key) ?? -1e9) < gapMs * (audio.lite ? 2.5 : 1)) return false;
   lastAt.set(key, now);
   return true;
 }
 
 /** The output of one sound: panner + distance filter + gain, into the effects bus. */
+/** Start times of recent sounds, for the overall budget below. */
+let recent: number[] = [];
+
 function out(place: Place = {}, volume = 1, reverb = 0.2): { node: GainNode; t: number; ctx: AudioContext } | null {
   if (!audio.ready) return null;
+  // Overall budget: a volcano eruption or an airstrike can ask for dozens of sounds at once.
+  // Past the budget the extra ones are skipped; nobody can hear the tenth explosion anyway.
+  const now = performance.now();
+  recent = recent.filter((r) => now - r < 400);
+  if (recent.length >= (audio.lite ? 7 : 14)) return null;
+  recent.push(now);
   const ctx = audio.ctx!;
   const near = clamp(place.near ?? 1, 0, 1);
   const g = ctx.createGain();

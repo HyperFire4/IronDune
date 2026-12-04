@@ -114,3 +114,10 @@
 .howto__ammo li { display: flex; gap: 10px; align-items: flex-start; }
 .howto__icon { width: 26px; height: 26px; flex: none; color: var(--amber-hi); }
 .howto__icon svg { width: 100%; height: 100%; }
+
+/* ---------- Phase 10: service record ---------- */
+.record { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 0 0 10px; }
+.record div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid rgba(239,227,198,0.12); padding: 4px 0; }
+.record dt { color: var(--steel-300); font-size: 15px; }
+.record dd { margin: 0; font-weight: 600; color: var(--paper); text-align: right; }
+@media (max-width: 560px) { .record { grid-template-columns: 1fr; } }

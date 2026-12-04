@@ -444,6 +444,7 @@ export class RoomManager {
           brain = new BotBrain(this.random);
           room.brains.set(p.id, brain);
         }
+        brain.skill = room.settings.botSkill ?? 'normal';
         brain.update(match, p.id, dt);
       }
       if (match.tick(dt)) room.pending = true;

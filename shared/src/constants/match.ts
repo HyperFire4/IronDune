@@ -85,3 +85,26 @@ export const BOT = {
   /** How wrong it reads the wind, as a fraction of the real wind (0.3 = up to 30% off). */
   windMisread: 0.3,
 } as const;
+
+export interface BotTuning {
+  angleError: number;
+  powerError: number;
+  zeroIn: number;
+  errorFloor: number;
+  fumbleChance: number;
+  windMisread: number;
+  /** Chance per turn that it fires a special instead of a standard shell (when it has one). */
+  specialChance: number;
+  /** Chance per turn that it drives somewhere new before aiming. */
+  wanderChance: number;
+}
+
+/**
+ * The lobby's "Bot skill" setting. Normal is the Phase 6 bot (the BOT numbers above).
+ * Bigger errors make it easier. Hard still misses now and then, so it stays beatable.
+ */
+export const BOT_SKILLS: Record<'easy' | 'normal' | 'hard', BotTuning> = {
+  easy: { angleError: 13, powerError: 16, zeroIn: 0.12, errorFloor: 0.75, fumbleChance: 0.25, windMisread: 0.6, specialChance: 0.3, wanderChance: 0.5 },
+  normal: { ...BOT, specialChance: 0.5, wanderChance: 0.4 },
+  hard: { angleError: 5.5, powerError: 6.5, zeroIn: 0.3, errorFloor: 0.28, fumbleChance: 0.06, windMisread: 0.12, specialChance: 0.6, wanderChance: 0.3 },
+};

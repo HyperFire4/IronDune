@@ -1,7 +1,8 @@
 {
   "name": "Irondune",
   "short_name": "Irondune",
-  "description": "Browser tank artillery. Free-for-all or team battles.",
+  "description": "Turn-based tank artillery. Free-for-all or team battles, online or against the bot, even offline.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
@@ -9,5 +10,11 @@
   "orientation": "landscape",
   "background_color": "#171c1f",
   "theme_color": "#171c1f",
-  "icons": [{ "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "categories": ["games"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
 }
