@@ -18,14 +18,32 @@ export const isVoid = (y: number): boolean => y >= VOID_Y - 1;
  */
 export interface Structure {
   id: number;
-  kind: 'tower' | 'bridge' | 'rope' | 'ship' | 'tomb' | 'crypt' | 'shrine';
+  kind: StructureKind;
   /** Inclusive column range. */
   from: number;
   to: number;
   hp: number;
+  /**
+   * v1.5: a blast must do at least this much damage to it to count at all, so only heavy hits
+   * crack Arctic ice or bring down a city building. Missing means every hit counts.
+   */
+  minHit?: number;
+  /** v1.5: comes down with any of these (a walkway between two buildings falls with either). */
+  dependsOn?: number[];
   top(x: number): number;
   rubble(x: number): number;
 }
+
+export type StructureKind = 'tower' | 'bridge' | 'rope' | 'ship' | 'tomb' | 'crypt' | 'shrine'
+  // v1.5
+  | 'ice' | 'building' | 'walkway' | 'hut';
+
+/**
+ * Structures that stand on the ground (a building, a tomb): when they fall they leave rubble on
+ * the ground under them. The others (bridges, ships, ice, walkways) span a gap and fall into it.
+ */
+export const isStanding = (kind: StructureKind): boolean =>
+  kind === 'tower' || kind === 'tomb' || kind === 'crypt' || kind === 'shrine' || kind === 'building' || kind === 'hut';
 
 export interface MapLayout {
   mapId: MapId;
@@ -249,6 +267,116 @@ function templeLayout(): MapLayout {
   };
 }
 
+// ------------------------------------------------------------------ v1.5 maps
+
+/** Arctic Base: the frozen lake in the middle. The ice over it is a row of slabs that break. */
+export const LAKE: readonly [number, number] = [coreX(1250), coreX(2350)];
+/** How many ice slabs cover the lake. */
+const ICE_SLABS = 10;
+
+function arcticLayout(): MapLayout {
+  const base = terrainProfile('arctic');
+  const gap = (x: number) => x > LAKE[0] && x < LAKE[1];
+  const ya = base(LAKE[0]);
+  const yb = base(LAKE[1]);
+  const w = (LAKE[1] - LAKE[0]) / ICE_SLABS;
+  const ice: Structure[] = [];
+  for (let i = 0; i < ICE_SLABS; i += 1) {
+    const a = Math.round(LAKE[0] + i * w);
+    const b = Math.round(LAKE[0] + (i + 1) * w);
+    ice.push({
+      id: i, kind: 'ice', from: Math.max(LAKE[0] + 1, a), to: Math.min(LAKE[1] - 1, b - 1), hp: 50, minHit: 24,
+      top: (x) => ya + ((yb - ya) * (x - LAKE[0])) / (LAKE[1] - LAKE[0]) + 1.5 * Math.sin(x * 0.05),
+      rubble: () => VOID_Y,
+    });
+  }
+  // Research huts on both shores: cover until they are blown apart.
+  const hut = (id: number, at: number, hw: number, height: number): Structure => {
+    const roof = Math.min(base(at - hw), base(at + hw), base(at)) - height;
+    return {
+      id, kind: 'hut', from: Math.round(at - hw), to: Math.round(at + hw), hp: 55,
+      top: () => roof,
+      rubble: (x) => base(x) - 14 * (1 - ((x - at) / hw) ** 2),
+    };
+  };
+  const huts = [
+    hut(ICE_SLABS, coreX(-380), 50, 72),
+    hut(ICE_SLABS + 1, coreX(440), 42, 64),
+    hut(ICE_SLABS + 2, coreX(WORLD.coreWidth - 440), 42, 64),
+    hut(ICE_SLABS + 3, coreX(WORLD.coreWidth + 380), 50, 72),
+  ];
+  const structures = [...ice, ...huts];
+  return {
+    mapId: 'arctic', base, gap, bottom: null, structures,
+    initial: (x) => initialWith(structures, x, () => (gap(x) ? VOID_Y : base(x))),
+  };
+}
+
+/**
+ * City Rooftops: a row of buildings with narrow alleys between them, crossed by walkways. The
+ * battle is fought on the roofs. Buildings only take heavy hits; one that falls drops everything
+ * on it (and its walkways) down to the street.
+ * Each entry: building width and roof height (y down), from the middle of the map outwards.
+ */
+const CITY: readonly [number, number][] = [
+  [360, 430], [300, 480], [380, 515], [320, 470], [420, 500], [300, 540], [360, 495], [420, 520],
+];
+const ALLEY = 70;
+
+/** Where every building stands: [from, to, roof], left to right. */
+export function cityBlocks(): [number, number, number][] {
+  const mid = WORLD.width / 2;
+  const out: [number, number, number][] = [];
+  const [w0, r0] = CITY[0]!;
+  out.push([mid - w0 / 2, mid + w0 / 2, r0]);
+  let left = mid - w0 / 2;
+  let right = mid + w0 / 2;
+  for (let i = 1; i < CITY.length && (left > 0 || right < WORLD.width); i += 1) {
+    const [w, r] = CITY[i]!;
+    const l1 = left - ALLEY;
+    if (l1 > 0) out.unshift([Math.max(0, l1 - w), l1, r]);
+    const r1 = right + ALLEY;
+    if (r1 < WORLD.width) out.push([r1, Math.min(WORLD.width, r1 + w), r]);
+    left = l1 - w;
+    right = r1 + w;
+  }
+  return out.map(([a, b, r]) => [Math.round(a), Math.round(b), r]);
+}
+
+function rooftopsLayout(): MapLayout {
+  const base = terrainProfile('rooftops');
+  const blocks = cityBlocks();
+  const structures: Structure[] = [];
+  blocks.forEach(([from, to, roof], i) => {
+    const mid = (from + to) / 2;
+    const hw = (to - from) / 2;
+    structures.push({
+      id: i, kind: 'building', from, to: to - 1, hp: 100, minHit: 25,
+      top: () => roof,
+      // A big heap of broken concrete, highest in the middle.
+      rubble: (x) => base(x) - 85 * Math.sqrt(Math.max(0, 1 - ((x - mid) / hw) ** 2)) - 6 * Math.sin(x * 0.3),
+    });
+  });
+  // Steel walkways across the alleys. Each falls with either building it hangs from.
+  for (let i = 0; i + 1 < blocks.length; i += 1) {
+    const a = structures[i]!;
+    const b = structures[i + 1]!;
+    const ya = a.top(a.to);
+    const yb = b.top(b.from);
+    const x0 = a.to;
+    const x1 = b.from;
+    structures.push({
+      id: blocks.length + i, kind: 'walkway', from: x0 + 1, to: x1 - 1, hp: 30, dependsOn: [a.id, b.id],
+      top: (x) => ya + ((yb - ya) * (x - x0)) / (x1 - x0),
+      rubble: (x) => base(x),
+    });
+  }
+  return {
+    mapId: 'rooftops', base, gap: () => false, bottom: null, structures,
+    initial: (x) => initialWith(structures, x, () => base(x)),
+  };
+}
+
 function initialWith(structures: readonly Structure[], x: number, ground: () => number): number {
   for (const s of structures) if (x >= s.from && x <= s.to) return s.top(x);
   return ground();
@@ -266,6 +394,8 @@ export function layoutFor(mapId: MapId): MapLayout {
   else if (mapId === 'cove') l = coveLayout();
   else if (mapId === 'graveyard') l = graveyardLayout();
   else if (mapId === 'temple') l = templeLayout();
+  else if (mapId === 'arctic') l = arcticLayout();
+  else if (mapId === 'rooftops') l = rooftopsLayout();
   else {
     const base = terrainProfile(mapId);
     l = { mapId, base, gap: () => false, bottom: null, structures: [], initial: base };
@@ -289,7 +419,15 @@ export function spawnSafe(mapId: MapId, terrain: readonly number[], x: number): 
     const c = Math.round(x + d);
     if (c >= 0 && c < terrain.length && isVoid(terrain[c]!)) return false;
   }
-  for (const s of layout.structures) if (x > s.from - 55 && x < s.to + 55) return false;
+  for (const s of layout.structures) {
+    if (s.kind === 'building') {
+      // City Rooftops: tanks start on the roofs, but not right at the edge of one.
+      if (x > s.from - 45 && x < s.from + 45) return false;
+      if (x > s.to - 45 && x < s.to + 45) return false;
+      continue;
+    }
+    if (x > s.from - 55 && x < s.to + 55) return false;
+  }
   const lava = MAPS[mapId].rules.lava;
   if (lava) {
     const c = Math.round(Math.min(terrain.length - 1, Math.max(0, x)));

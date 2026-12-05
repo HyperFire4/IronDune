@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, mapGravity, playSpan, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, isStanding, mapGravity, playSpan, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
 import * as sfx from '../audio/sfx';
 import { music } from '../audio/music';
 import { AimOverlay } from '../entities/AimOverlay';
@@ -18,6 +18,7 @@ import { Lava } from '../terrain/lava';
 import { Scenery } from '../terrain/scenery';
 import { Structures } from '../terrain/structures';
 import { Mines } from '../entities/MineView';
+import { FireView } from '../entities/FireView';
 import { MAP_ART, type MapArt } from '../terrain/mapArt';
 import { makeProps } from '../terrain/props';
 import { Weather } from '../terrain/weather';
@@ -68,6 +69,11 @@ export class BattleView {
   private readonly views = new Map<string, TankView>();
   private readonly shells = new Map<number, ShellView>();
   private readonly mines: Mines;
+  /** v1.5: burning ground left by Flamer shells. */
+  private readonly fires: FireView;
+  private primedFires = false;
+  /** v1.5: Driller shells already heard tunnelling. */
+  private readonly drilling = new Set<number>();
   private primedMines = false;
   private readonly observer: ResizeObserver;
   private readonly calm: boolean;
@@ -120,7 +126,7 @@ export class BattleView {
     this.gravity = mapGravity(this.match.mapId);
     this.scenery = new Scenery(this.art, this.ground, quality, this.match.mapId);
     scene.add(this.scenery.group);
-    const st = new Structures(this.match.mapId, quality, this.match.wrecked ?? []);
+    const st = new Structures(this.match.mapId, quality, this.match.wrecked ?? [], this.match.terrain);
     this.structures = st.count > 0 ? st : null;
     if (this.structures) scene.add(this.structures.group);
     const lava = MAPS[this.match.mapId].rules.lava;
@@ -134,6 +140,8 @@ export class BattleView {
     scene.add(this.effects.group);
     this.mines = new Mines(this.match.terrain);
     scene.add(this.mines.group);
+    this.fires = new FireView(this.match.terrain, this.effects, quality);
+    scene.add(this.fires.group);
 
     this.flashEl = document.createElement('div');
     this.flashEl.className = 'screen-flash';
@@ -278,6 +286,7 @@ export class BattleView {
       this.updateTanks(state, dt, time);
       this.syncShells(state, dt, time);
       this.syncMines(state);
+      this.syncFires(state);
       this.playBlasts(state);
       this.playMap(state, dt);
       this.playVictory(state);
@@ -293,6 +302,7 @@ export class BattleView {
     this.weather.setScale(scale);
     this.effects.update(dt);
     this.mines.update(dt);
+    this.fires.update(dt);
     this.clouds.update(dt, state?.wind ?? 0);
     this.scenery.update(dt);
     this.weather.update(dt, state?.wind ?? 0, c.x, c.y, this.rig.halfWidth);
@@ -434,6 +444,11 @@ export class BattleView {
           if (!this.calm) this.flashEl.animate([{ opacity: 0.45 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' });
         }
       }
+      if (s.drilling && !this.drilling.has(s.id)) {
+        this.drilling.add(s.id);
+        if (this.sound) sfx.drill(this.at(s.x, s.y));
+        this.labels.popup(s.x, -s.y + 40, 'DRILLING!', '#e8c78a', 18);
+      }
       if (this.sound && s.ammo === 'bouncer') {
         // y grows downward: falling (vy > 0) then suddenly rising means it skipped off the ground.
         const prev = this.shellVy.get(s.id);
@@ -468,6 +483,21 @@ export class BattleView {
       const y = surfaceY(this.match.terrain, m.x);
       if (friendly(m.owner)) this.labels.popup(m.x, -y + 50, 'MINE SET', '#ff8a7a', 18);
       if (this.sound) sfx.select();
+    }
+  }
+
+  /** v1.5: Flamer fires appear (with a whoosh) and burn out. */
+  private syncFires(state: MatchSnapshot): void {
+    const fresh = this.fires.sync(state.fires ?? []);
+    if (!this.primedFires) {
+      this.primedFires = true;
+      return;
+    }
+    for (const f of fresh) {
+      const y = surfaceY(this.match.terrain, f.x) - 15;
+      this.effects.ignite(f.x, y, f.radius * 0.8);
+      if (this.sound) sfx.ignite(this.at(f.x, y));
+      this.labels.popup(f.x, -y + 60, f.big ? 'INFERNO!' : 'FIRE!', '#ffa04a', f.big ? 26 : 20);
     }
   }
 
@@ -508,12 +538,11 @@ export class BattleView {
       }
       if (b.ammo === 'overtime') {
         // v1.4: time is up and every tank loses health together.
+        // v1.5: health drains smoothly (the bars slide down), so no numbers popping every second.
         if (this.sound) sfx.drain();
         for (const h of b.hits) {
           const v = this.views.get(h.id);
           if (!v) continue;
-          v.hit(h.damage);
-          this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, '#c99bff', 22);
           if (h.killed) {
             this.effects.explosion(v.x, v.y - 14, 60, true, 0, 'standard');
             v.blowTurret();
@@ -525,6 +554,29 @@ export class BattleView {
           }
           if (h.id === selfId && !this.calm) this.labels.hurt();
         }
+        continue;
+      }
+      if (b.ammo === 'fire') {
+        // v1.5 Flamer fire: a tank starting its turn in the flames, or ice melting under them.
+        if (b.hits.length) {
+          this.effects.burn(b.x, b.y);
+          if (this.sound) sfx.sizzle(this.at(b.x, b.y));
+        }
+        for (const h of b.hits) {
+          const v = this.views.get(h.id);
+          if (!v) continue;
+          v.hit(h.damage);
+          if (h.fell) {
+            this.labels.popup(v.x, -v.y + 100, 'THROUGH THE ICE!', '#bfe6ff', 20);
+            if (this.sound) sfx.fall(this.at(v.x, v.y));
+            continue;
+          }
+          this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, '#ff8a3a', 26);
+          this.labels.popup(v.x, -v.y + 118, h.killed ? 'BURNED UP' : 'ON FIRE!', '#ffcf7a', 18);
+          if (h.killed) v.blowTurret();
+          if (h.id === selfId && !this.calm) this.labels.hurt();
+        }
+        if (b.hits.length) this.focus = { x: b.x, y: b.y, until: this.clock + 1.4 };
         continue;
       }
       if (b.ammo === 'burn') {
@@ -588,14 +640,30 @@ export class BattleView {
   /** Map hazards: buildings and bridges, the lava line, eruptions. */
   private playMap(state: MatchSnapshot, dt: number): void {
     if (this.structures) {
-      const fell = this.structures.sync(state.structures ?? [], this.match.wrecked ?? [], dt, (x, y, heavy) => this.effects.damageSmoke(this.tmp.set(x, y, -20), heavy));
+      const fell = this.structures.sync(state.structures ?? [], this.match.wrecked ?? [], dt, {
+        smoke: (x, y, heavy) => this.effects.damageSmoke(this.tmp.set(x, y, -20), heavy),
+        crack: (x, y) => { if (this.sound) sfx.iceCrack(this.at(x, y)); },
+      });
+      // A walkway that falls with its building does not need its own headline.
+      const buildingFell = fell.some((st) => st.kind === 'building');
       for (const st of fell) {
         const mid = (st.from + st.to) / 2;
-        const solid = st.kind === 'tower' || st.kind === 'tomb' || st.kind === 'crypt' || st.kind === 'shrine';
+        const solid = isStanding(st.kind);
         const ground = solid ? surfaceY(this.match.terrain, mid) : st.top(mid);
         const height = solid ? Math.max(40, ground - st.top(mid)) : 40;
+        if (st.kind === 'ice') {
+          // v1.5 Arctic Base: the slab breaks and sinks in a burst of spray.
+          this.effects.splash(st.from, st.to, st.top(mid) + 10);
+          this.labels.popup(mid, -st.top(mid) + 60, 'ICE BROKE!', '#bfe6ff', 22);
+          if (this.sound) sfx.splash(this.at(mid, st.top(mid)));
+          if (!this.calm) this.rig.shake(0.3);
+          this.focus = { x: mid, y: st.top(mid), until: this.clock + 1.4 };
+          continue;
+        }
         this.effects.collapse(st.from, st.to, ground - (solid ? 0 : 10), height);
-        const word = st.kind === 'ship' ? 'SHIP SUNK!' : st.kind === 'tomb' ? 'SMASHED!' : solid ? 'COLLAPSE!' : 'BRIDGE DOWN!';
+        if (st.kind === 'walkway' && buildingFell) continue;
+        const word = st.kind === 'ship' ? 'SHIP SUNK!' : st.kind === 'tomb' ? 'SMASHED!' : st.kind === 'building' ? 'BUILDING DOWN!'
+          : st.kind === 'walkway' ? 'WALKWAY DOWN!' : solid ? 'COLLAPSE!' : 'BRIDGE DOWN!';
         this.labels.popup(mid, -st.top(mid) + 60, word, '#ffcf7a', 22);
         if (this.sound) sfx.collapse(this.at(mid, ground), solid);
         if (!this.calm) this.rig.shake(0.5);
@@ -679,6 +747,7 @@ export class BattleView {
     for (const v of this.views.values()) v.dispose();
     for (const s of this.shells.values()) s.dispose();
     this.mines.dispose();
+    this.fires.dispose();
     this.effects.dispose();
     this.clouds.dispose();
     this.weather.dispose();

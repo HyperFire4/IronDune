@@ -1,5 +1,5 @@
 import {
-  BOT_NAMES, DEFAULT_CLASS, DEFAULT_SETTINGS, TANK_CLASS_IDS, type TankClassId, LIMITS, RECONNECT, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH,
+  BOT_NAMES, DEFAULT_CLASS, DEFAULT_SETTINGS, TANK_CLASS_IDS, type TankClassId, LIMITS, RECONNECT, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, randomMapId,
 } from '../constants';
 import {
   applySettingsPatch, checkStart, combatants, pickTeam, reconcileTeams, roomCapacity,
@@ -338,6 +338,8 @@ export class RoomManager {
 
   private beginMatch(room: Room): void {
     room.status = 'in-match';
+    // v1.5 Random map: pick one now (a new one for every rematch) and show everyone which it is.
+    if (room.settings.randomMap) room.settings = { ...room.settings, mapId: randomMapId(this.random) };
     room.match = new Match(
       combatants(room.players).map((p) => ({ id: p.id, name: p.name, team: p.team, isBot: p.isBot, tankClass: p.tankClass })),
       room.settings,

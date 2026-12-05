@@ -1,4 +1,4 @@
-import { WORLD, isVoid, layoutFor, type MapId } from '@irondune/shared';
+import { WORLD, isStanding, isVoid, layoutFor, type MapId } from '@irondune/shared';
 
 /** Visual identity per battlefield, for the small previews in the lobby. */
 export const MAP_THEME: Record<MapId, { sky: string; far: string; ground: string; accent?: string }> = {
@@ -13,7 +13,23 @@ export const MAP_THEME: Record<MapId, { sky: string; far: string; ground: string
   graveyard: { sky: '#1c2236', far: '#3a3f55', ground: '#3d4a35', accent: '#8a8a90' },
   temple: { sky: '#9cc7a0', far: '#2f6b34', ground: '#5a6b3a', accent: '#c7a46a' },
   storm: { sky: '#4a5566', far: '#3a4250', ground: '#5f7a43', accent: '#cfe8ff' },
+  arctic: { sky: '#3c5a86', far: '#c9dbe8', ground: '#eef4f8', accent: '#9fd8f2' },
+  rooftops: { sky: '#151a36', far: '#2c3150', ground: '#3a3f4f', accent: '#ffcf6a' },
 };
+
+/** The "Random" tile: every map's colours in a strip, and a big question mark. */
+export function RandomPreview() {
+  const ids = Object.keys(MAP_THEME) as MapId[];
+  const w = 120 / ids.length;
+  return (
+    <svg viewBox="0 0 120 64" aria-hidden="true" preserveAspectRatio="none">
+      {ids.map((id, i) => <rect key={id} x={i * w} y="0" width={w + 0.5} height="64" fill={MAP_THEME[id].sky} />)}
+      {ids.map((id, i) => <rect key={`g${id}`} x={i * w} y="44" width={w + 0.5} height="20" fill={MAP_THEME[id].ground} />)}
+      <rect x="0" y="0" width="120" height="64" fill="#000" opacity="0.35" />
+      <text x="60" y="44" textAnchor="middle" fill="#f4e7c4" stroke="#1b1d18" strokeWidth="1.5">?</text>
+    </svg>
+  );
+}
 
 /** A little side view of the map: its ground line, gaps, towers and lava. */
 export function MapPreview({ mapId }: { mapId: MapId }) {
@@ -27,14 +43,13 @@ export function MapPreview({ mapId }: { mapId: MapId }) {
   for (let i = 0; i <= N; i += 1) {
     const x = (i / N) * WORLD.width;
     const v = layout.initial(x);
-    const standing = (k: string) => k === 'tower' || k === 'tomb' || k === 'crypt' || k === 'shrine';
-    const solid = !isVoid(v) && !layout.structures.some((s) => !standing(s.kind) && x >= s.from && x <= s.to);
+    const solid = !isVoid(v) && !layout.structures.some((s) => !isStanding(s.kind) && x >= s.from && x <= s.to);
     if (!solid) {
       run = null;
       continue;
     }
     if (!run) runs.push((run = []));
-    const ground = layout.structures.some((s) => standing(s.kind) && x >= s.from && x <= s.to) ? layout.base(x) : v;
+    const ground = layout.structures.some((s) => isStanding(s.kind) && x >= s.from && x <= s.to) ? layout.base(x) : v;
     run.push(`${((i / N) * 120).toFixed(1)},${yOf(ground).toFixed(1)}`);
   }
   const bottom = mapId === 'islands' ? 46 : 64;
@@ -47,6 +62,9 @@ export function MapPreview({ mapId }: { mapId: MapId }) {
       {mapId === 'cove' && <rect x="0" y={yOf(700)} width="120" height="64" fill="#2f7f95" />}
       {mapId === 'graveyard' && <circle cx="96" cy="12" r="6" fill="#f4f1e6" />}
       {mapId === 'storm' && <path d="M70 0 l-6 14 h5 l-5 12 12-16 h-5 l5-10z" fill="#e4f2ff" />}
+      {mapId === 'arctic' && <path d="M0 14 C30 6 50 20 80 10 S110 16 120 8" stroke="#7dffc8" strokeWidth="3" fill="none" opacity="0.6" />}
+      {mapId === 'arctic' && <rect x="0" y={yOf(660)} width="120" height="64" fill="#2a5f86" />}
+      {mapId === 'rooftops' && <circle cx="98" cy="10" r="5" fill="#f4f1e6" />}
       {runs.map((r, k) => {
         const first = r[0]!.split(',')[0];
         const last = r[r.length - 1]!.split(',')[0];
@@ -56,7 +74,16 @@ export function MapPreview({ mapId }: { mapId: MapId }) {
         const x0 = (s.from / WORLD.width) * 120;
         const x1 = (s.to / WORLD.width) * 120;
         const top = yOf(s.top((s.from + s.to) / 2));
-        if (s.kind === 'tower' || s.kind === 'crypt' || s.kind === 'shrine' || s.kind === 'tomb') return <rect key={s.id} x={x0} y={top} width={Math.max(1, x1 - x0)} height={64 - top} fill={s.kind === 'tower' ? th.far : th.accent} stroke="#00000033" strokeWidth="0.4" />;
+        if (s.kind === 'building') {
+          return (
+            <g key={s.id}>
+              <rect x={x0} y={top} width={Math.max(1, x1 - x0)} height={64 - top} fill={th.far} stroke="#00000055" strokeWidth="0.4" />
+              {[0.3, 0.55, 0.8].map((f) => <rect key={f} x={x0 + 1} y={top + (64 - top) * f - 2} width={Math.max(0.5, x1 - x0 - 2)} height="1.2" fill={th.accent} opacity="0.7" />)}
+            </g>
+          );
+        }
+        if (s.kind === 'ice') return <rect key={s.id} x={x0} y={top - 0.5} width={x1 - x0 + 0.3} height="2.5" fill={th.accent} />;
+        if (isStanding(s.kind)) return <rect key={s.id} x={x0} y={top} width={Math.max(1, x1 - x0)} height={64 - top} fill={s.kind === 'tower' ? th.far : s.kind === 'hut' ? '#c0392b' : th.accent} stroke="#00000033" strokeWidth="0.4" />;
         if (s.kind === 'ship') return <path key={s.id} d={`M${x0} ${top} H${x1} L${x1 - 3} ${top + 6} H${x0 + 3}z M${(x0 + x1) / 2 - 3} ${top} v-16 h1 v16z`} fill={th.accent} />;
         return <rect key={s.id} x={x0} y={top - 0.5} width={x1 - x0} height="1.5" fill={th.accent} />;
       })}

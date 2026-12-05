@@ -242,6 +242,36 @@ function build(kind: PropKind, art: MapArt): THREE.BufferGeometry {
         part(new THREE.CylinderGeometry(14.4, 14.4, 2, 12), '#b8923e', { y: 14, z: -4, rx: Math.PI / 2 }),
       ]);
     }
+    // ---------------------------------------------------------------- v1.5
+    case 'iceblock':
+      // Broken slabs of lake ice pushed up on the shore, pale blue and see-through looking.
+      return merged([
+        jitter(part(new THREE.BoxGeometry(34, 14, 26), '#bfe6f7', { y: 6, rz: 0.35, ry: 0.4 }), 2.5, 11),
+        jitter(part(new THREE.BoxGeometry(24, 10, 20), '#a6d8ef', { x: 18, y: 4, z: 6, rz: -0.5, ry: 1.1 }), 2, 12),
+        jitter(part(new THREE.BoxGeometry(18, 22, 4), '#d6f1fb', { x: -14, y: 10, z: -4, rz: 0.25 }), 1.5, 13),
+      ]);
+    case 'snowpole':
+      // A red and white marker pole with a little flag, the kind that marks a safe route on the ice.
+      return merged([
+        ...[0, 1, 2, 3, 4, 5].map((k) => part(new THREE.CylinderGeometry(1.6, 1.6, 10, 6), k % 2 ? '#f4f6f8' : '#d0342c', { y: 5 + k * 10 })),
+        part(new THREE.BoxGeometry(14, 8, 0.8), '#ff8a2a', { x: 7, y: 54 }),
+        part(new THREE.CylinderGeometry(6, 8, 4, 8), '#f4f8fb', { y: 1 }),
+      ]);
+    case 'hydrant':
+      return merged([
+        part(new THREE.CylinderGeometry(4.5, 5.5, 18, 10), '#d33a2c', { y: 9 }),
+        part(new THREE.SphereGeometry(4.6, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#d33a2c', { y: 18 }),
+        part(new THREE.CylinderGeometry(2, 2, 14, 8), '#b52e22', { y: 11, rz: Math.PI / 2 }),
+        part(new THREE.CylinderGeometry(6.5, 6.5, 2, 10), '#8a2018', { y: 1 }),
+      ]);
+    case 'streetlamp':
+      return merged([
+        part(new THREE.CylinderGeometry(1.8, 2.6, 90, 8), '#2c2f36', { y: 45 }),
+        part(new THREE.BoxGeometry(22, 2.4, 3), '#2c2f36', { x: 10, y: 89 }),
+        part(new THREE.BoxGeometry(10, 4, 8), '#2c2f36', { x: 20, y: 87 }),
+        part(new THREE.BoxGeometry(8, 1.2, 6), '#fff1b8', { x: 20, y: 84.5 }),
+        part(new THREE.CylinderGeometry(4, 5, 4, 8), '#2c2f36', { y: 2 }),
+      ]);
     case 'deadtree': {
       const wood = '#7d6b5b';
       return merged([
@@ -261,6 +291,7 @@ const SMALL: Record<PropKind, boolean> = {
   basalt: true, charred: false,
   palm: false, tombstone: true, fern: true, jungletree: false, grass: true, fence: true,
   crate: true, cross: true, pumpkin: true, bigleaf: true, haybale: true,
+  iceblock: true, snowpole: true, hydrant: true, streetlamp: false,
 };
 
 function shadeColor(hex: string, k: number): THREE.Color {

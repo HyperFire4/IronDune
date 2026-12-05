@@ -61,6 +61,22 @@ export interface ShellState {
   steer?: boolean;
   /** A guided missile that has turned: it flies straight, ignoring gravity and wind. */
   guided?: boolean;
+  /** v1.5 Driller: the shell is tunnelling along under the ground. */
+  drilling?: boolean;
+}
+
+/** v1.5: a patch of burning ground left by a Flamer shell. */
+export interface FireState {
+  id: number;
+  /** Centre, and how far either side it burns. */
+  x: number;
+  radius: number;
+  /** Turns left before it goes out. */
+  turns: number;
+  /** The Flamer that lit it. It and its teammates do not burn. */
+  owner: string;
+  /** Lit by an Inferno shot: bigger and hotter. */
+  big?: boolean;
 }
 
 /**
@@ -155,6 +171,8 @@ export interface MatchSnapshot {
   mines: MineState[];
   /** v1.4: seconds left on the match clock, or null when the room has no time limit. 0 once time is up. */
   clock?: number | null;
+  /** v1.5: burning ground (Flamer). */
+  fires?: FireState[];
 }
 
 /** Sent once per match (and to late-joining spectators). Terrain is the heavy part. */

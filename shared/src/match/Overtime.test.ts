@@ -44,7 +44,27 @@ describe('match time limit (v1.4)', () => {
     const hp0 = s.tanks.map((t) => t.hp);
     for (let i = 0; i < 30 * 2.05; i += 1) m.tick(1 / 30);
     const hp1 = m.peek().tanks.map((t) => t.hp);
-    hp0.forEach((h, i) => expect(h - hp1[i]!).toBe(OVERTIME.drain * 2));
+    // v1.5: a steady drain, not steps: 2.05 seconds takes 20.5 health, give or take rounding.
+    hp0.forEach((h, i) => expect(h - hp1[i]!).toBeCloseTo(OVERTIME.drain * 2.05, 0));
+  });
+
+  it('drains 10 health a second, smoothly (v1.5)', () => {
+    expect(OVERTIME.drain).toBe(10);
+    const m = new Match([P('a'), P('b')], cfg());
+    runOutClock(m);
+    const hp = () => m.peek().tanks.find((t) => t.id === 'a')!.hp;
+    const start = hp();
+    // A tenth of a second in, it has already gone down by about 1 (not waiting a whole second).
+    for (let i = 0; i < 3; i += 1) m.tick(1 / 30);
+    expect(start - hp()).toBeGreaterThan(0.5);
+    expect(start - hp()).toBeLessThan(1.5);
+    // And every frame it goes down a bit more.
+    let last = hp();
+    for (let i = 0; i < 10; i += 1) {
+      m.tick(1 / 30);
+      expect(hp()).toBeLessThan(last);
+      last = hp();
+    }
   });
 
   it('the tank with the most health left wins', () => {

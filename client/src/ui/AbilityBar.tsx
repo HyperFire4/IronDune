@@ -12,6 +12,8 @@ function AbilityIcon({ id }: { id: AbilityId }) {
     repair: 'M14 6a4 4 0 0 0 5 5l-9 9a2 2 0 0 1-3-3l9-9a4 4 0 0 0-2-2zM8 4l2 2',
     wall: 'M3 20h18M4 20v-5h6v5M10 20v-9h6v9M16 20v-6h4v6',
     mine: 'M4 17h16M6 17a6 4 0 0 1 12 0M12 10V7M9 8l-1-2M15 8l1-2',
+    inferno: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 2 3 2 4 1-2 2-5 2-8zM12 21a2.5 2.5 0 0 1-2.5-2.5c0-2 2.5-3 2.5-5 0 2 2.5 3 2.5 5A2.5 2.5 0 0 1 12 21z',
+    quake: 'M2 12h4l2-5 3 10 3-12 3 9 2-2h3M4 20h16',
   };
   return (
     <svg viewBox="0 0 24 24" className="ab__icon" aria-hidden="true"><path d={paths[id]} /></svg>

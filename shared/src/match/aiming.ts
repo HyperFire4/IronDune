@@ -1,4 +1,4 @@
-import { AIM, AMMO, SHELL, classOf, type AmmoId } from '../constants';
+import { AIM, AMMO, DRILL, SHELL, classOf, type AmmoId } from '../constants';
 import {
   facingForAngle, launch, muzzlePoint, simulateShell, tankTarget, type Target,
 } from '../gameRules/ballistics';
@@ -55,6 +55,7 @@ export function planShot(
   const spared = alive.map((t) => spare(t));
 
   const cls = classOf(shooter);
+  const drill = cls.drills ? (shooter.armed === 'quake' ? DRILL.quakeDistance : DRILL.distance) : 0;
   const score = (angle: number, power: number): number => {
     const facing = facingForAngle(angle, shooter.facing);
     const from = muzzlePoint(terrain, shooter.x, facing, angle, cls.size);
@@ -66,6 +67,15 @@ export function planShot(
     });
     impactOf = { x: hit.x, y: hit.y };
     let s = Math.hypot(hit.x - goal.x, hit.y - goal.y);
+    if (drill > 0 && hit.kind === 'ground') {
+      // v1.5 Driller: a shell that lands a little short tunnels the rest of the way.
+      const dir = (hit.vx ?? 0) < 0 ? -1 : 1;
+      const ahead = (goal.x - hit.x) * dir;
+      if (ahead > 0 && ahead < drill - 20) {
+        s = Math.min(s, 14 + ahead * 0.04);
+        impactOf = { x: goal.x, y: goal.y };
+      }
+    }
     if (hit.kind === 'gone') s += 400;
     targets.forEach((g, i) => {
       if (!spared[i]) return;

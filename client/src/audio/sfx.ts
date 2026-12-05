@@ -319,6 +319,48 @@ export function collapse(place: Place, tower: boolean): void {
   audio.duckMusic(0.5, 2);
 }
 
+// ------------------------------------------------------------------ v1.5
+
+/** A Flamer shell lands: a whoosh of fire catching. */
+export function ignite(place: Place): void {
+  const o = out(place, 0.9, 0.3);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  burst(ctx, node, t, 0.7, 0.8, 'bandpass', 600, 2400, 0.7, false, 0.08);
+  burst(ctx, node, t + 0.1, 1.2, 0.4, 'lowpass', 900, 200, 0.6, true, 0.1);
+  for (let i = 0; i < 6; i += 1) burst(ctx, node, t + 0.2 + rand(0, 0.9), 0.02, 0.4, 'bandpass', rand(1800, 4200), 1500, 3);
+}
+
+/** A Driller shell burrowing: a grinding rumble under the ground. */
+export function drill(place: Place): void {
+  if (!allow('drill', 400)) return;
+  const o = out(place, 0.8, 0.25);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  burst(ctx, node, t, 0.5, 0.7, 'lowpass', 380, 160, 1.2, true, 0.03);
+  tone(ctx, node, 'sawtooth', 70, 55, t, 0.45, 0.12, 0.02);
+}
+
+/** Lake ice taking a heavy hit: a sharp crack and a ringing groan through the ice. */
+export function iceCrack(place: Place): void {
+  if (!allow('iceCrack', 150)) return;
+  const o = out(place, 1, 0.4);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  burst(ctx, node, t, 0.06, 1, 'highpass', 4000, 2200, 0.7);
+  tone(ctx, node, 'sine', 2400, 600, t, 0.6, 0.12, 0.002);
+  tone(ctx, node, 'sine', 1300, 420, t + 0.03, 0.9, 0.08, 0.002);
+}
+
+/** Something heavy falling into icy water. */
+export function splash(place: Place): void {
+  const o = out(place, 1, 0.4);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  burst(ctx, node, t, 0.9, 0.9, 'lowpass', 2600, 300, 0.7, false, 0.01);
+  burst(ctx, node, t + 0.05, 1.4, 0.4, 'highpass', 3000, 1500, 0.5, false, 0.1);
+}
+
 /** The volcano erupting: deep rumble building to a blast. */
 export function eruption(place: Place): void {
   const o = out(place, 1.1, 0.5);

@@ -1,6 +1,6 @@
 import { AIM, BOT_SKILLS, MAPS, MATCH, PLAYER_AMMO, WORLD, classOf, type AbilityId, type AmmoId } from '../constants';
 import { mapGravity, tankHitCenter } from '../gameRules/ballistics';
-import { isVoid } from '../gameRules/mapLayout';
+import { isVoid, layoutFor, structureAt } from '../gameRules/mapLayout';
 import { surfaceY } from '../gameRules/terrain';
 import type { BotSkill, MatchSnapshot, TankState } from '../types';
 import { dangerRadius, planShot, type ShotPlan } from './aiming';
@@ -12,6 +12,8 @@ const ANGLE_RATE = 70; // degrees per second, so the barrel visibly swings
 const POWER_RATE = 55;
 /** Further apart than this (world units) and the bot drives toward its target before shooting. */
 const BOT_CLOSE_IN = 3000;
+/** The Flamer's guns are short: it drives in until it is about this close. */
+const FLAMER_CLOSE_IN = 1700;
 
 /**
  * The computer opponent. Each turn it picks the nearest enemy, maybe repositions, solves the
@@ -108,10 +110,13 @@ export class BotBrain {
       return;
     }
     // v1.3 maps are wider: an enemy hiding far back may be out of reach, so close in first.
+    // v1.5: the short-range Flamer has to get much closer.
+    const cls = classOf(me);
+    const closeIn = cls.ignites ? FLAMER_CLOSE_IN : BOT_CLOSE_IN * Math.min(1, cls.range * cls.range);
     const foe = s.tanks.find((t) => t.id === this.targetId && t.alive);
-    if (foe && Math.abs(foe.x - me.x) > BOT_CLOSE_IN && me.fuel > 30) {
+    if (foe && Math.abs(foe.x - me.x) > closeIn && me.fuel > 30) {
       this.dir = foe.x > me.x ? 1 : -1;
-      this.driveFor = Math.min(me.fuel, Math.abs(foe.x - me.x) - BOT_CLOSE_IN + 200) / (MATCH.moveSpeed * classOf(me).speed);
+      this.driveFor = Math.min(me.fuel, Math.abs(foe.x - me.x) - closeIn + 200) / (MATCH.moveSpeed * cls.speed);
       this.stage = 'drive';
       return;
     }
@@ -139,6 +144,9 @@ export class BotBrain {
     if (has('double') && this.attempts >= 1 && this.random() < 0.55) use('double');
     if (has('laser') && this.attempts >= 1 && this.random() < 0.45) use('laser');
     if (has('missile') && this.random() < 0.45) use('missile');
+    // v1.5: a big fire or a quake shell once it has the range.
+    if (has('inferno') && (this.attempts >= 1 || dist < 1200) && this.random() < 0.45) use('inferno');
+    if (has('quake') && this.attempts >= 1 && this.random() < 0.5) use('quake');
     // Scouts dash away from an enemy that got too close.
     // Scouts sow a mine where an enemy is likely to come.
     if (has('mine') && target && dist < 900 && this.random() < 0.35) use('mine');
@@ -276,6 +284,21 @@ export class BotBrain {
           if (x > MATCH.edgeMargin && x < WORLD.width - MATCH.edgeMargin && !hot(x)) return { dir, dist: d + 30 };
         }
       }
+    }
+    // v1.5: out of an enemy's fire, and off ice that is about to give way.
+    const fire = (s.fires ?? []).find((f) => Math.abs(me.x - f.x) < f.radius && f.owner !== me.id && !(me.team !== null && s.tanks.find((t) => t.id === f.owner)?.team === me.team));
+    if (fire) {
+      const dir: -1 | 1 = me.x >= fire.x ? 1 : -1;
+      return { dir, dist: fire.radius - Math.abs(me.x - fire.x) + 40 };
+    }
+    const mapId = match.init.mapId;
+    const under = structureAt(mapId, Math.round(me.x), match.init.wrecked ?? []);
+    if (under?.kind === 'ice' && (s.structures[under.id] ?? under.hp) < under.hp * 0.6) {
+      const ice = layoutFor(mapId).structures.filter((v) => v.kind === 'ice');
+      const lo = Math.min(...ice.map((v) => v.from));
+      const hi = Math.max(...ice.map((v) => v.to));
+      const dir: -1 | 1 = me.x - lo < hi - me.x ? -1 : 1;
+      return { dir, dist: Math.min(dir < 0 ? me.x - lo : hi - me.x, 700) + 60 };
     }
     if (MAPS[match.init.mapId].rules.knockback > 0) {
       const reach = 110;

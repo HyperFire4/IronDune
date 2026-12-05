@@ -4,7 +4,7 @@ import type { AmmoId } from './ammo';
  * Tank classes (Phase 11). Every number that makes one class play differently lives here, so
  * balancing a class is editing one row. Server, offline match, bot and renderer all read it.
  */
-export type TankClassId = 'standard' | 'heavy' | 'scout' | 'artillery' | 'sniper' | 'rocket' | 'engineer';
+export type TankClassId = 'standard' | 'heavy' | 'scout' | 'artillery' | 'sniper' | 'rocket' | 'engineer' | 'flamer' | 'driller';
 
 /**
  * Things a tank can do besides drive and shoot. Each class has one or two.
@@ -16,8 +16,10 @@ export type TankClassId = 'standard' | 'heavy' | 'scout' | 'artillery' | 'sniper
  * - repair: patch your tank up.
  * - wall: pile up a dirt wall in front of you for cover.
  * - mine: drop a hidden mine where you stand. It blows up when an enemy drives onto it.
+ * - inferno (v1.5, Flamer): this turn's shot leaves a much bigger fire that burns for longer.
+ * - quake (v1.5, Driller): this turn's shell tunnels twice as far and blows a much bigger hole.
  */
-export type AbilityId = 'shield' | 'dash' | 'double' | 'laser' | 'missile' | 'repair' | 'wall' | 'mine';
+export type AbilityId = 'shield' | 'dash' | 'double' | 'laser' | 'missile' | 'repair' | 'wall' | 'mine' | 'inferno' | 'quake';
 
 export interface AbilitySpec {
   id: AbilityId;
@@ -37,6 +39,8 @@ export const ABILITIES: Record<AbilityId, AbilitySpec> = {
   repair: { id: 'repair', name: 'Repair', blurb: 'Fix up 30 health.', arms: false },
   wall: { id: 'wall', name: 'Dirt wall', blurb: 'Raise a wall of earth in front of you.', arms: false },
   mine: { id: 'mine', name: 'Mine', blurb: 'Drop a mine here. It blows up when an enemy drives onto it.', arms: false },
+  inferno: { id: 'inferno', name: 'Inferno', blurb: 'This shot starts a huge fire that burns for longer.', arms: true },
+  quake: { id: 'quake', name: 'Quake shell', blurb: 'This shell tunnels twice as far and blows a huge hole.', arms: true },
 };
 
 export interface TankClassSpec {
@@ -65,11 +69,15 @@ export interface TankClassSpec {
    * with the fuel it has left, before the turn passes on.
    */
   hitAndRun?: boolean;
+  /** v1.5 Flamer: where its shells land, the ground catches fire for a few turns. */
+  ignites?: boolean;
+  /** v1.5 Driller: its shells burrow into the ground and blow up underneath the target. */
+  drills?: boolean;
   /** Picker stat bars, 1 to 5. Presentation only. */
   stats: { armour: number; speed: number; range: number; punch: number };
 }
 
-export const TANK_CLASS_IDS: readonly TankClassId[] = ['heavy', 'scout', 'artillery', 'sniper', 'rocket', 'engineer'];
+export const TANK_CLASS_IDS: readonly TankClassId[] = ['heavy', 'scout', 'artillery', 'sniper', 'rocket', 'engineer', 'flamer', 'driller'];
 
 export const TANK_CLASSES: Record<TankClassId, TankClassSpec> = {
   /** Everyone drives this when the room turns tank classes off. Not in the picker. */
@@ -117,6 +125,23 @@ export const TANK_CLASSES: Record<TankClassId, TankClassSpec> = {
     abilities: { repair: 2, wall: 2 },
     stats: { armour: 3, speed: 3, range: 3, punch: 3 },
   },
+  // ------------------------------------------------------------ v1.5
+  flamer: {
+    id: 'flamer', name: 'Flamer', role: 'Short range',
+    blurb: 'Short range, so it has to get close. Every shell sets the ground on fire for a few turns: anyone who starts a turn in the flames gets burned. Fire melts ice too.',
+    size: 1.06, hp: 110, fuel: 1.5, speed: 1.15, range: 0.85, damage: 1, blast: 1.05,
+    abilities: { inferno: 2 },
+    ignites: true,
+    stats: { armour: 3, speed: 4, range: 1, punch: 4 },
+  },
+  driller: {
+    id: 'driller', name: 'Driller', role: 'Bunker buster',
+    blurb: 'Its shells burrow into the ground, tunnel under walls and hills, and blow up right underneath the enemy. Land a shot short and it digs the rest of the way.',
+    size: 1.02, hp: 100, fuel: 1, speed: 0.95, range: 1, damage: 0.95, blast: 1,
+    abilities: { quake: 2 },
+    drills: true,
+    stats: { armour: 3, speed: 2, range: 3, punch: 4 },
+  },
 };
 
 export const DEFAULT_CLASS: TankClassId = 'rocket';
@@ -147,6 +172,39 @@ export const ABILITY = {
   /** Hit and run: seconds to drive away after the shot lands, and the least fuel worth bothering with. */
   retreatSeconds: 6,
   retreatMinFuel: 5,
+} as const;
+
+/**
+ * v1.5 Flamer fire. A patch of burning ground `radius` wide either side of where a shell landed,
+ * lasting `turns` turns (everyone's turns, counted together). A tank that starts its turn in it
+ * loses `burn` health. The Flamer and its teammates do not burn in their own fire.
+ */
+export const FIRE = {
+  radius: 70,
+  turns: 4,
+  burn: 9,
+  /** Inferno: bigger, longer and hotter. */
+  infernoRadius: 140,
+  infernoTurns: 6,
+  infernoBurn: 13,
+  /** Most patches burning at once (the oldest goes out first). */
+  maxPatches: 12,
+  /** Ice under the fire loses this many hit points every turn (Arctic Base). */
+  melt: 15,
+} as const;
+
+/**
+ * v1.5 Driller. A shell that hits the ground keeps going underground, `depth` below the surface,
+ * at `speed` units/s, for up to `distance` units. It blows up as soon as it is under an enemy
+ * tank, or when it runs out of distance. Quake doubles the distance and boosts the blast.
+ */
+export const DRILL = {
+  distance: 300,
+  speed: 620,
+  depth: 16,
+  quakeDistance: 600,
+  quakeBlast: 1.4,
+  quakeDamage: 1.15,
 } as const;
 
 /** The class of a tank or player, falling back to the default for old data. */

@@ -33,7 +33,7 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
 /** Height of the extra ridge near each far end of the grown maps. */
 const BACK_RIDGE: Record<MapId, number> = {
   desert: 70, snowfield: 75, canyon: 45, islands: 0, moon: 55, junkyard: 40, volcano: 60,
-  cove: 50, graveyard: 70, temple: 45, storm: 50,
+  cove: 50, graveyard: 70, temple: 45, storm: 50, arctic: 55, rooftops: 0,
 };
 
 /**
@@ -154,6 +154,22 @@ function coreProfile(mapId: MapId): (x: number) => number {
         for (let k = 0; k < 4; k += 1) steps += 40 * smooth((330 - k * 80 - u) / 52);
         return 600 - steps + 10 * Math.sin((x * TAU) / 460 + 1.1) + 5 * Math.sin((x * TAU) / 150) - 40 * bump(x, 300, 140) - 40 * bump(x, WORLD.coreWidth - 300, 140);
       };
+    case 'arctic': {
+      // v1.5: snowy shores sloping up from a frozen lake in the middle, low drifts and a hill near each end.
+      return (x) => {
+        const u = Math.abs(x - C);
+        return (
+          642 -
+          95 * smooth((u - 560) / 520) -
+          45 * smooth((u - 1250) / 380) -
+          40 * bump(u, 1700, 150) +
+          (u > 560 ? 8 * Math.sin((x * TAU) / 340 + 0.4) + 3 * Math.sin((x * TAU) / 120) : 0) * smooth((u - 560) / 120)
+        );
+      };
+    }
+    case 'rooftops':
+      // v1.5: street level. The buildings stand on it (see mapLayout).
+      return (x) => 770 + 3 * Math.sin((x * TAU) / 260);
     case 'storm':
       // Open grassy plains with long low hills: nowhere to hide from the sky.
       return (x) =>

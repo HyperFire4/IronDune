@@ -42,7 +42,7 @@ export interface TankDesign {
   kit?: TankKit;
 }
 
-export type TankKit = 'heavy' | 'scout' | 'artillery' | 'sniper' | 'rocket' | 'engineer';
+export type TankKit = 'heavy' | 'scout' | 'artillery' | 'sniper' | 'rocket' | 'engineer' | 'flamer' | 'driller';
 
 export const TANK_DESIGNS = {
   standard: {
@@ -114,6 +114,27 @@ export const TANK_DESIGNS = {
     barrel: { radius: 2.6, brake: false, sleeve: true },
     extras: { antenna: true, cupola: true, skirts: false, exhaust: true, lights: true, stowage: true, emblem: false },
     kit: 'engineer',
+  },
+  // ---- v1.5
+  flamer: {
+    id: 'flamer',
+    name: 'Flamer',
+    tracks: { length: 78, height: 19, width: 12, gap: 16, wheels: 5 },
+    hull: { length: 70, bottom: 8, top: 26, width: 32, nose: 15 },
+    turret: { shape: 'dome', length: 32, height: 15, width: 28, x: 3 },
+    barrel: { radius: 3.4, brake: false, sleeve: false },
+    extras: { antenna: false, cupola: false, skirts: true, exhaust: true, lights: true, stowage: false, emblem: true },
+    kit: 'flamer',
+  },
+  driller: {
+    id: 'driller',
+    name: 'Driller',
+    tracks: { length: 80, height: 20, width: 12, gap: 17, wheels: 6 },
+    hull: { length: 72, bottom: 8, top: 26, width: 32, nose: 8 },
+    turret: { shape: 'box', length: 34, height: 17, width: 28, x: 0 },
+    barrel: { radius: 3, brake: true, sleeve: false },
+    extras: { antenna: true, cupola: false, skirts: false, exhaust: true, lights: true, stowage: true, emblem: false },
+    kit: 'driller',
   },
 } satisfies Record<string, TankDesign>;
 

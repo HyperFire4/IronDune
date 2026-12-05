@@ -82,6 +82,10 @@ export class ShellView {
 
   /** `ageMs` is how long ago the snapshot arrived. */
   update(s: ShellState, ageMs: number, wind: number, dt: number, time: number): void {
+    if (s.drilling) {
+      this.drill(s, ageMs, dt);
+      return;
+    }
     const p = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     let left = Math.min(ageMs, 200) / 1000;
     while (left > 1e-4) {
@@ -126,6 +130,29 @@ export class ShellView {
       this.from.copy(pos);
       this.trailClock = 0;
     }
+  }
+
+  /**
+   * v1.5 Driller: the shell is tunnelling under the ground. It is hidden; what you see is a line
+   * of dirt and sparks bursting up from the surface above it, racing toward the target.
+   */
+  private drill(s: ShellState, ageMs: number, dt: number): void {
+    const ahead = s.vx * (Math.min(ageMs, 200) / 1000);
+    const x = Math.min(WORLD.width, Math.max(0, s.x + ahead));
+    const k = Math.min(1, dt * 26);
+    this.x += (x - this.x) * k;
+    const ground = walkY(this.terrain, Math.min(WORLD.width, Math.max(0, this.x)));
+    this.y = ground + 16;
+    this.group.position.set(this.x, -this.y, 0);
+    this.mesh.visible = false;
+    this.glow.material.opacity = 0.35;
+    this.glow.position.set(0, 16, 0);
+    this.trailClock += dt;
+    while (this.trailClock > 0.016) {
+      this.trailClock -= 0.016;
+      this.effects.drillSpray(this.x, ground, Math.sign(s.vx) || 1);
+    }
+    this.from.copy(this.group.position);
   }
 
   dispose(): void {

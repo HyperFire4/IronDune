@@ -46,6 +46,8 @@ export function KillFeed() {
         if (hazard) {
           const what = b.ammo === 'burn' ? 'The lava' : b.ammo === 'bolt' ? 'Lightning' : 'A lava bomb';
           text = h.killed ? (b.ammo === 'burn' ? `${victim} melted in the lava` : `${what} destroyed ${victim}`) : `${what} hit ${victim} for ${h.damage}`;
+        } else if (b.ammo === 'fire' && !h.fell) {
+          text = h.killed ? `${victim} burned up in ${who}'s fire` : `${victim} burned in ${who}'s fire for ${h.damage}`;
         } else if (h.fell) {
           text = self ? `${who} fell off the map` : `${who} sent ${victim} over the edge`;
         } else {

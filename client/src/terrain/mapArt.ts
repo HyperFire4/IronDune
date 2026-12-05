@@ -1,13 +1,17 @@
 import type { MapId } from '@irondune/shared';
 
 /** How the far scenery is shaped. */
-export type BackdropStyle = 'dunes' | 'peaks' | 'mesas' | 'islands' | 'craters' | 'city' | 'volcanic' | 'coast' | 'jungle';
+export type BackdropStyle = 'dunes' | 'peaks' | 'mesas' | 'islands' | 'craters' | 'city' | 'volcanic' | 'coast' | 'jungle'
+  // v1.5: a frozen plain running back to icy mountains, and a city that goes on to the horizon.
+  | 'icefield' | 'metropolis';
 /** Which 3D props are scattered around. */
 export type PropKind =
   | 'cactus' | 'shrub' | 'rock' | 'pine' | 'snowrock' | 'hoodoo' | 'boulder' | 'deadtree'
   | 'bush' | 'roundtree' | 'flowers' | 'moonrock' | 'dish' | 'tire' | 'barrel' | 'scrapcar' | 'basalt' | 'charred'
   | 'palm' | 'tombstone' | 'fern' | 'jungletree' | 'grass' | 'fence'
-  | 'crate' | 'cross' | 'pumpkin' | 'bigleaf' | 'haybale';
+  | 'crate' | 'cross' | 'pumpkin' | 'bigleaf' | 'haybale'
+  // v1.5
+  | 'iceblock' | 'snowpole' | 'hydrant' | 'streetlamp';
 /** Big set pieces far behind the battlefield that give each map its character (see scenery.ts). */
 export type Landmark =
   | 'arch' | 'ruins' | 'farDunes' | 'observatory' | 'frozenFalls' | 'farPeaks' | 'spires' | 'river' | 'farMesas'
@@ -19,7 +23,11 @@ export type Landmark =
   | 'seaStacks' | 'harbor' | 'gulls' | 'sailboats'
   | 'deadForest' | 'graveRows' | 'manor' | 'graveFog' | 'bats' | 'lanterns'
   | 'jungleWall' | 'karstMist' | 'waterfall' | 'jungleRuins' | 'parrots'
-  | 'pylons' | 'tornado' | 'treeLine' | 'farmstead';
+  | 'pylons' | 'tornado' | 'treeLine' | 'farmstead'
+  // v1.5 Arctic Base
+  | 'aurora' | 'frozenLake' | 'glacier' | 'icebergs' | 'researchStation' | 'radarDome' | 'windTurbines' | 'penguins' | 'snowTrail'
+  // v1.5 City Rooftops
+  | 'cityBlocks' | 'skyscrapers' | 'neonSigns' | 'searchlights' | 'helicopter' | 'traffic' | 'nightMoon' | 'cityGlow';
 
 /**
  * The look of one map. Colours are sRGB hex. Everything here is presentation only:
@@ -56,6 +64,8 @@ export interface MapArt {
     groundFill: string;
     fillIntensity: number;
     exposure: number;
+    /** Brightness where the High-graphics glow starts. Snow maps need it higher or the snow glows. */
+    bloomThreshold?: number;
   };
   ground: {
     /** Flat ground, ground on slopes, ground high up, and the far plain. */
@@ -304,5 +314,49 @@ export const MAP_ART: Record<MapId, MapArt> = {
     clouds: { color: '#5a6272', opacity: 0.85 },
     dust: '#7a7a6a',
     rock: '#5d5a52',
+  },
+  // ---------------------------------------------------------------- v1.5
+  arctic: {
+    // Polar evening: deep blue sky, a low pink sun on the horizon, stars and the northern lights.
+    sky: { zenith: '#0b1636', upper: '#2d4778', horizon: '#f2b8a8', sunGlow: '#ffd2b8', sunAt: { x: 0.62, y: 0.04 }, stars: 0.55, cirrus: 0.35 },
+    haze: '#b9c6dc',
+    light: {
+      sun: '#ffd9c4', sunIntensity: 2.5, sunDir: [-0.7, 0.38, 0.55],
+      rim: '#8fe8ff', rimIntensity: 1.5,
+      skyFill: '#8fa8d6', groundFill: '#9fb4cc', fillIntensity: 1.2,
+      exposure: 0.95,
+      bloomThreshold: 1.15,
+    },
+    ground: { flat: '#f1f6fb', slope: '#c5d6e6', crest: '#ffffff', far: '#dfe9f3', scorch: '#2a2f38', detail: 'sparkle', roughness: 0.75 },
+    strata: ['#d8e6f2', '#a9c2d8', '#bcd2e4', '#7c97b0', '#95afc6', '#56708a'],
+    deep: '#1c2a3a',
+    backdrop: { style: 'icefield', near: '#c4d4e4', far: '#90a6c4', cap: '#ffffff', height: 1250 },
+    props: [{ kind: 'iceblock', weight: 4 }, { kind: 'snowrock', weight: 4 }, { kind: 'pine', weight: 2 }, { kind: 'snowpole', weight: 2 }, { kind: 'barrel', weight: 1 }, { kind: 'crate', weight: 1 }],
+    weather: 'snow',
+    landmarks: ['aurora', 'frozenLake', 'glacier', 'icebergs', 'researchStation', 'radarDome', 'windTurbines', 'penguins', 'snowTrail'],
+    clouds: { color: '#dfe6f8', opacity: 0.45 },
+    dust: '#f4f8fc',
+    rock: '#6f8296',
+  },
+  rooftops: {
+    // A city at night: dark blue sky with an orange city glow at the horizon, moonlight and neon.
+    sky: { zenith: '#05081a', upper: '#151d44', horizon: '#c0664a', sunGlow: '#ffb27a', sunAt: { x: -0.2, y: 0.02 }, stars: 0.35, cirrus: 0.25 },
+    haze: '#3a3560',
+    light: {
+      sun: '#c4d2ff', sunIntensity: 1.9, sunDir: [0.45, 0.65, 0.6],
+      rim: '#ff9a5a', rimIntensity: 1.7,
+      skyFill: '#4a5288', groundFill: '#5a3a3a', fillIntensity: 1.05,
+      exposure: 1.1,
+    },
+    ground: { flat: '#3c3f48', slope: '#34363e', crest: '#4a4d57', far: '#2e3038', scorch: '#121214', detail: 'pebble', roughness: 0.9 },
+    strata: ['#4a4a52', '#3a3a42', '#55545c', '#2e2e34', '#46454c', '#24242a'],
+    deep: '#141418',
+    backdrop: { style: 'metropolis', near: '#2a2d3e', far: '#3a3660', height: 120 },
+    props: [{ kind: 'streetlamp', weight: 3 }, { kind: 'hydrant', weight: 2 }, { kind: 'barrel', weight: 2 }, { kind: 'crate', weight: 2 }, { kind: 'tire', weight: 1 }],
+    weather: 'none',
+    landmarks: ['nightMoon', 'cityGlow', 'skyscrapers', 'cityBlocks', 'neonSigns', 'searchlights', 'traffic', 'helicopter'],
+    clouds: { color: '#4a4670', opacity: 0.5 },
+    dust: '#8a8790',
+    rock: '#5a5a62',
   },
 };

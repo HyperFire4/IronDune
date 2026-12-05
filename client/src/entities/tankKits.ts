@@ -127,5 +127,40 @@ export function addKit(d: TankDesign, k: KitTarget): void {
       k.turretMetal.push(part(cyl(2, 2.2, 3.2, 10), '#ffb02b', { x: T.x - 6, y: top + 2, z: -6 }));
       break;
     }
+    case 'flamer': {
+      // Two big fuel tanks on the back deck with hoses to the turret, a pilot-light nozzle and heat shields.
+      for (const z of [-7.5, 7.5]) {
+        k.hullMetal.push(part(cyl(5.2, 5.2, 24, 12), '#b8322a', { x: -H.length / 2 + 16, y: H.top + 5.5, z, rz: Math.PI / 2 }));
+        k.hullMetal.push(part(cyl(5.4, 5.4, 2.4, 12), DARK, { x: -H.length / 2 + 9, y: H.top + 5.5, z, rz: Math.PI / 2 }));
+        k.hullMetal.push(part(cyl(5.4, 5.4, 2.4, 12), DARK, { x: -H.length / 2 + 23, y: H.top + 5.5, z, rz: Math.PI / 2 }));
+        k.hullMetal.push(part(new THREE.SphereGeometry(5.2, 10, 6), '#b8322a', { x: -H.length / 2 + 4, y: H.top + 5.5, z }));
+        k.hullMetal.push(part(new THREE.TorusGeometry(6, 0.9, 6, 10, Math.PI), DARK, { x: -H.length / 2 + 26, y: H.top + 6, z, ry: Math.PI / 2 }));
+      }
+      k.hullMetal.push(part(box(3, 3, 3), HAZARD, { x: -H.length / 2 + 16, y: H.top + 11.5, z: 0 }));
+      // Pilot light under the barrel, and a hazard band on the turret.
+      k.turretMetal.push(part(cyl(1.2, 1.2, 14, 8), STEEL, { x: px + 18, y: py - 4.5, z: 0, rz: Math.PI / 2 }));
+      k.turretMetal.push(part(new THREE.SphereGeometry(1.6, 8, 6), '#ffb02b', { x: px + 25.5, y: py - 4.5, z: 0 }));
+      k.turretPaint.push(part(box(T.length * 0.9, 2.2, T.width + 1), HAZARD, { x: T.x, y: k.turretBase + T.height * 0.45 }));
+      for (const side of [-1, 1]) k.hullPaint.push(part(box(H.length * 0.5, 7, 1.4), k.paintDark, { x: 6, y: H.top - 5, z: side * (H.width / 2 + 0.9) }));
+      break;
+    }
+    case 'driller': {
+      // A huge drill bit on the nose (a cone ringed with cutting spirals), a hydraulic arm and an ore hopper.
+      const nx = H.length / 2 + 4;
+      const ny = H.bottom + (H.top - H.bottom) * 0.45;
+      k.hullMetal.push(part(cyl(9, 9, 6, 12), DARK, { x: nx, y: ny, rz: Math.PI / 2 }));
+      k.hullMetal.push(part(new THREE.ConeGeometry(8.5, 26, 12), '#b7bec4', { x: nx + 16, y: ny, rz: -Math.PI / 2 }));
+      for (let i = 0; i < 4; i += 1) {
+        k.hullMetal.push(part(new THREE.TorusGeometry(7.6 - i * 1.8, 0.9, 5, 12), HAZARD, { x: nx + 6 + i * 5, y: ny, ry: Math.PI / 2 }));
+      }
+      for (const z of [-H.width / 2 + 4, H.width / 2 - 4]) k.hullMetal.push(part(box(18, 3, 3), STEEL, { x: H.length / 2 - 6, y: ny + 7, z, rz: -0.25 }));
+      // Ore hopper on the back deck, full of rocks.
+      k.hullPaint.push(part(box(18, 8, H.width - 6), k.paintDark, { x: -H.length / 2 + 12, y: H.top + 4 }));
+      for (let i = 0; i < 5; i += 1) {
+        k.hullMetal.push(part(new THREE.IcosahedronGeometry(2.6 + (i % 2), 0), '#7a6a5a', { x: -H.length / 2 + 6 + i * 3, y: H.top + 9, z: ((i * 5) % 9) - 4 }));
+      }
+      k.turretMetal.push(part(cyl(2, 2.2, 3.2, 10), '#ffb02b', { x: T.x - 8, y: top + 2, z: 6 }));
+      break;
+    }
   }
 }

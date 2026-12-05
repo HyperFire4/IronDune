@@ -127,3 +127,7 @@
   .tb { height: 40px; }
   .cls__ability { font-size: 11px; }
 }
+
+/* v1.5: "New" badge on the newest maps, and the Random map tile. */
+.map__badge--new { right: auto; left: 4px; background: #7fd7ff; }
+.map--random svg text { font: 900 30px/1 var(--font-display, system-ui), system-ui; }

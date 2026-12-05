@@ -57,6 +57,7 @@ export function sanitizeSettingsPatch(raw: unknown): SettingsPatch {
   }
   if (typeof r.wind === 'boolean') out.wind = r.wind;
   if (typeof r.classes === 'boolean') out.classes = r.classes;
+  if (typeof r.randomMap === 'boolean') out.randomMap = r.randomMap;
   if (r.botSkill === 'easy' || r.botSkill === 'normal' || r.botSkill === 'hard') out.botSkill = r.botSkill;
   return out;
 }

@@ -25,6 +25,8 @@ export const MATCH = {
   /** Visual depth of the ground's top surface. Pure presentation, used by the renderer. */
   groundBand: 30,
   windMax: 10,
+  /** City Rooftops (v1.5): a tank that drops further than this when a roof gives way takes fall damage. */
+  safeDrop: 90,
   /** When false, a blast hurts only its owner and enemies. Self damage always applies. */
   friendlyFire: true,
 } as const;
@@ -43,11 +45,13 @@ export const TANK = {
 } as const;
 
 /**
- * v1.4 match time limit. When the clock hits zero every tank loses `drain` hit points every
- * `every` seconds, all at once, until one tank (or one team) is left.
+ * Match time limit (v1.4). When the clock hits zero every tank loses `drain` hit points per
+ * second, all together, until one tank (or one team) is left. v1.5: the drain is continuous
+ * (a smooth slide, not steps), and faster. `every` is only how often the HUD gets a drain tick
+ * (sound, knock-out messages); the health itself goes down every frame.
  */
 export const OVERTIME = {
-  drain: 6,
+  drain: 10,
   every: 1,
   /** The HUD warns at these many seconds left, and beeps every second from `countdown` down. */
   warnings: [60, 30],

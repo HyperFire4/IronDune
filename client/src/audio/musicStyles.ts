@@ -47,5 +47,8 @@ export const STYLES: Record<Track, Style> = {
   graveyard: { bpm: 68, root: 45, scale: [0, 1, 3, 6, 7, 8, 11], chords: [0, 1, 5, 4], lead: 'glass', bass: 'drone', drums: 'k.......t...s...', busy: 0.3, pad: 900, echo: 0.6 },
   temple: { bpm: 104, root: 48, scale: [0, 3, 5, 7, 10], chords: [0, 3, 4, 3], lead: 'marimba', bass: 'pulse', drums: 'k.tt.kt.k.tts.tt', busy: 0.55, pad: 1500, echo: 0.3 },
   storm: { bpm: 128, root: 45, scale: MINOR, chords: [0, 5, 6, 4], lead: 'square', bass: 'pulse', drums: 'k.hsk.hsk.hsk.hs', busy: 0.5, pad: 1000, echo: 0.3 },
+  // v1.5: icy bells over a slow pulse, and a late-night city groove.
+  arctic: { bpm: 84, root: 54, scale: LYDIAN, chords: [0, 4, 5, 3], lead: 'bell', bass: 'drone', drums: 'k...t...k.s.t...', busy: 0.4, pad: 2800, echo: 0.55 },
+  rooftops: { bpm: 108, root: 46, scale: DORIAN, chords: [0, 3, 6, 4], lead: 'glass', bass: 'walk', drums: 'k.hsk.hsk.h.s.hk', busy: 0.5, pad: 1300, echo: 0.35 },
 };
 

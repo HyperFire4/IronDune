@@ -15,6 +15,8 @@ export interface MapRules {
   lava: LavaRules | null;
   /** Thunderstorm: lightning strikes every few turns (Phase 11). */
   storm?: StormRules;
+  /** v1.5 City Rooftops: a tank that drops a long way when the roof under it caves in gets hurt. */
+  fallDamage?: boolean;
 }
 
 export interface StormRules {
@@ -40,7 +42,7 @@ export interface LavaRules {
 
 const CLASSIC: MapRules = { gravity: 1, wind: 1, knockback: 0, lava: null };
 
-export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon', 'islands', 'moon', 'junkyard', 'volcano', 'cove', 'graveyard', 'temple', 'storm'];
+export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon', 'islands', 'moon', 'junkyard', 'volcano', 'cove', 'graveyard', 'temple', 'storm', 'arctic', 'rooftops'];
 
 export interface MapInfo {
   name: string;
@@ -115,4 +117,24 @@ export const MAPS: Record<MapId, MapInfo> = {
     tip: 'Strong, changing wind. Every 3 turns lightning strikes near tanks, so keep moving!',
     rules: { ...CLASSIC, wind: 1.8, storm: { every: 3, bolts: 3 } },
   },
+  // ---------------------------------------------------------------- v1.5
+  arctic: {
+    name: 'Arctic Base',
+    blurb: 'Two polar research bases either side of a frozen lake. The ice cracks under heavy hits.',
+    fun: true,
+    tip: 'Heavy hits crack the ice and fire melts it. Break it under an enemy and they sink! Tanks slide a little on the ice.',
+    rules: { ...CLASSIC, wind: 1.2, knockback: 40 },
+  },
+  rooftops: {
+    name: 'City Rooftops',
+    blurb: 'A battle across the rooftops of a city at night. Hit a building hard enough and it comes down.',
+    fun: true,
+    tip: 'Only hard hits hurt buildings. Bring one down and everyone on its roof drops into the street, and gets hurt by the fall!',
+    rules: { ...CLASSIC, fallDamage: true },
+  },
 };
+
+/** v1.5 "Random map": one battlefield picked at random. */
+export function randomMapId(random: () => number = Math.random): MapId {
+  return MAP_IDS[Math.floor(random() * MAP_IDS.length) % MAP_IDS.length]!;
+}

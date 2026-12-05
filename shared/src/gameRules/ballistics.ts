@@ -127,8 +127,8 @@ export function bounceShell(p: Projectile, at: Vec): boolean {
 }
 
 export type Impact =
-  | { kind: 'ground' | 'tank'; x: number; y: number; targetIndex: number; time: number }
-  | { kind: 'gone'; x: number; y: number; targetIndex: -1; time: number };
+  | { kind: 'ground' | 'tank'; x: number; y: number; targetIndex: number; time: number; vx?: number }
+  | { kind: 'gone'; x: number; y: number; targetIndex: -1; time: number; vx?: number };
 
 /**
  * Flies one shell to its end and says where it landed. The bot plans with this and the
@@ -164,7 +164,7 @@ export function simulateShell(
         bounces -= 1;
         continue;
       }
-      return { kind: 'ground', x: c.x, y: c.y, targetIndex: -1, time: t };
+      return { kind: 'ground', x: c.x, y: c.y, targetIndex: -1, time: t, vx: p.vx };
     }
   }
   return { kind: 'gone', x: p.x, y: p.y, targetIndex: -1, time: t };

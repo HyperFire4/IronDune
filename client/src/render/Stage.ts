@@ -75,7 +75,7 @@ export class Stage {
       const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, target);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.55, 0.92);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.55, L.bloomThreshold ?? 0.92);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     }

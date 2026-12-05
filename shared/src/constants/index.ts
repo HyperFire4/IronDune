@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   botSkill: 'normal',
   classes: true,
   timeLimit: 0,
+  randomMap: false,
 };
 
 export const BOT_NAMES = [

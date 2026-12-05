@@ -10,6 +10,7 @@ import { GORGE_Y, type Ground } from './Ground';
 import type { Landmark, MapArt } from './mapArt';
 import { buildLandmark11, isLandmark11 } from './landmarks11';
 import { buildLandmark11b, isLandmark11b } from './landmarks11b';
+import { buildLandmark15, isLandmark15 } from './landmarks15';
 
 const CX = WORLD.width / 2;
 const C = (hex: string) => new THREE.Color(hex);
@@ -57,7 +58,7 @@ export class Scenery {
       const haze = 0.45 + k * 0.18;
       const col = C(a.backdrop.far).lerp(C(a.haze), haze);
       if (a.backdrop.style === 'craters') col.lerp(C('#3a3f4c'), 0.3);
-      const tall: Partial<Record<string, number>> = { dunes: 900, peaks: 3800, volcanic: 3000, jungle: 2600, coast: 2600 };
+      const tall: Partial<Record<string, number>> = { dunes: 900, peaks: 3800, volcanic: 3000, jungle: 2600, coast: 2600, icefield: 4200, metropolis: 2400 };
       const h = (tall[a.backdrop.style] ?? 1800) * (1 - k * 0.15);
       const pts: number[] = [];
       const n = 160;
@@ -78,8 +79,18 @@ export class Scenery {
             break;
           case 'peaks':
           case 'volcanic':
+          case 'icefield':
             y = Math.pow(this.noise.ridged(x / 9000 + k * 3, k * 1.7, 4), 1.6) * h;
             break;
+          case 'metropolis': {
+            // A far skyline: blocks of towers of every height, with the odd needle.
+            const block = Math.floor(x / (420 + k * 160));
+            const r = Math.abs(Math.sin(block * 12.9898 + k * 78.233) * 43758.5453) % 1;
+            const r2 = Math.abs(Math.sin(block * 3.17 + k * 9.1) * 1234.5) % 1;
+            const crowd = (this.noise.fbm(x / 9000 + k, k * 1.9, 2) + 0.6);
+            y = (0.18 + r * r * 0.82) * h * crowd * (r2 > 0.93 ? 1.6 : 1);
+            break;
+          }
           case 'mesas': {
             const v = this.noise.fbm(x / 11000 + k * 5, k, 3) + 0.5;
             y = (v > 0.52 ? 1 : v > 0.45 ? (v - 0.45) / 0.07 : 0) * h * 0.6 + this.noise.fbm(x / 2000, k + 9, 2) * 120;
@@ -106,7 +117,7 @@ export class Scenery {
       mesh.renderOrder = -8 + k * -0.1;
       this.group.add(mesh);
       // Snow on far peaks, glowing cracks on far volcanoes: a lighter copy of the very tops.
-      if (a.backdrop.cap && (a.backdrop.style === 'peaks')) {
+      if (a.backdrop.cap && (a.backdrop.style === 'peaks' || a.backdrop.style === 'icefield')) {
         const capCol = C(a.backdrop.cap).lerp(C(a.haze), haze * 0.8);
         const cap = mesh.clone();
         cap.material = new THREE.MeshBasicMaterial({ color: capCol, fog: false });
@@ -168,6 +179,10 @@ export class Scenery {
     }
     if (isLandmark11b(kind)) {
       buildLandmark11b(kind, this, this.art, hi);
+      return;
+    }
+    if (isLandmark15(kind)) {
+      buildLandmark15(kind, this, this.art, hi);
       return;
     }
     switch (kind) {

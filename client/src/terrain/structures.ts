@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { layoutFor, type MapId, type Structure } from '@irondune/shared';
+import { isStanding, layoutFor, surfaceY, type MapId, type Structure } from '@irondune/shared';
 import { mulberry32 } from '../game/rng';
 import { FRONT_Z, PLAY_HALF_DEPTH, WALK_OFFSET } from '../game/space';
 import type { Quality } from '../game/quality';
 import { merged, part } from '../render/geometry';
 import { canvasTexture } from '../render/textures';
+import { buildBuilding, buildHut, buildIce, buildWalkway } from './structures15';
 
 /** Three.js height (up) of a ground line given in the server's units (y down). */
 const up = (yDown: number) => -(yDown - WALK_OFFSET);
@@ -14,29 +15,61 @@ const up = (yDown: number) => -(yDown - WALK_OFFSET);
  * more battered as it loses hit points, then plays its collapse: a tower sinks into a cloud of
  * dust, a bridge breaks in the middle and its pieces fall away.
  */
+export interface FallingPart { obj: THREE.Object3D; vx: number; vy: number; spin: number; delay: number }
+
+/**
+ * A post or pier at the end of a bridge. It stays on the bank while the bridge stands, sinks with
+ * the bank if a blast digs it away, and goes down with the bridge when the bridge falls (v1.5:
+ * before, the supports were left floating in mid-air).
+ */
+interface Support { obj: THREE.Object3D; x: number; y0: number; groundUp: number }
+
 class StructureView {
   readonly group = new THREE.Group();
-  private readonly parts: { obj: THREE.Object3D; vx: number; vy: number; spin: number; delay: number }[] = [];
+  private readonly parts: FallingPart[] = [];
   private readonly mats: THREE.MeshStandardMaterial[] = [];
+  private readonly supports: Support[] = [];
+  /** v1.5 ice: crack overlays that show more as the slab takes damage. */
+  private readonly cracks: THREE.MeshBasicMaterial[] = [];
   private fallT = -1;
   private shown = 1;
   private hp: number;
   private smokeClock = 0;
   down = false;
 
-  constructor(readonly s: Structure, quality: Quality, base: (x: number) => number, private readonly rnd: () => number) {
+  constructor(
+    readonly s: Structure,
+    quality: Quality,
+    base: (x: number) => number,
+    private readonly rnd: () => number,
+    private readonly terrain: readonly number[],
+  ) {
     this.hp = s.hp;
     if (s.kind === 'tower') this.buildTower(base, quality);
     else if (s.kind === 'bridge') this.buildBridge(quality);
     else if (s.kind === 'ship') this.buildShip(quality);
     else if (s.kind === 'tomb' || s.kind === 'crypt' || s.kind === 'shrine') this.buildStone(base, quality);
+    else if (s.kind === 'ice') buildIce(this.kit(), s, quality, rnd);
+    else if (s.kind === 'building') buildBuilding(this.kit(), s, base, quality, rnd);
+    else if (s.kind === 'walkway') buildWalkway(this.kit(), s, quality);
+    else if (s.kind === 'hut') buildHut(this.kit(), s, base, quality);
     else this.buildRope(quality);
   }
 
-  /** Towers, tombs, crypts and shrines sink into their dust; bridges and ships break and fall. */
+  /** What the v1.5 builders (structures15.ts) add their pieces to. */
+  private kit() {
+    return { group: this.group, parts: this.parts, mats: this.mats, cracks: this.cracks, middle: this.middle };
+  }
+
+  /** Remembers a bridge support, so it can follow the bank down and fall with the bridge. */
+  private support(obj: THREE.Object3D, x: number): void {
+    const c = Math.round(Math.min(this.terrain.length - 1, Math.max(0, x)));
+    this.supports.push({ obj, x: c, y0: obj.position.y, groundUp: up(surfaceY(this.terrain, c)) });
+  }
+
+  /** Buildings, tombs and huts sink into their dust; bridges, ships, ice and walkways break and fall. */
   private get sinks(): boolean {
-    const k = this.s.kind;
-    return k === 'tower' || k === 'tomb' || k === 'crypt' || k === 'shrine';
+    return isStanding(this.s.kind);
   }
 
   // ---------------------------------------------------------------- Phase 11 pieces
@@ -263,6 +296,7 @@ class StructureView {
       pier.position.set(x, up(s.top(x)) - 210 - 8, zMid);
       pier.receiveShadow = true;
       this.group.add(pier);
+      this.support(pier, x);
     }
   }
 
@@ -303,16 +337,24 @@ class StructureView {
         post.position.set(x, up(s.top(Math.min(s.to, Math.max(s.from, x)))) + 12, z);
         post.castShadow = quality.shadows;
         this.group.add(post);
+        this.support(post, x);
       }
     }
   }
 
   // ---------------------------------------------------------------- state
 
-  setHp(hp: number, effects: { smoke: (x: number, y: number, heavy: boolean) => void }, dt: number): void {
+  setHp(hp: number, effects: StructureEffects, dt: number): void {
     if (this.down) return;
-    if (hp < this.hp) this.shake = 0.35;
+    const hit = hp < this.hp;
+    if (hit) {
+      this.shake = 0.35;
+      if (this.s.kind === 'ice') effects.crack?.(this.middle, this.s.top(this.middle));
+    }
     this.hp = hp;
+    // Ice cracks show more and more as the slab takes damage.
+    for (const c of this.cracks) c.opacity = Math.min(1, (1 - this.health) * 1.4);
+    if (this.s.kind === 'ice') return;
     // Scorched and darker the more it has taken.
     const k = 0.55 + 0.45 * this.health;
     for (const m of this.mats) {
@@ -320,7 +362,7 @@ class StructureView {
       const base = (m.userData.base as THREE.Color | undefined) ?? (m.userData.base = m.color.clone());
       m.color.copy(base).multiplyScalar(k);
     }
-    if (this.health < 0.75 && (this.s.kind === 'tower' || this.s.kind === 'crypt' || this.s.kind === 'shrine')) {
+    if (this.health < 0.75 && (this.s.kind === 'tower' || this.s.kind === 'crypt' || this.s.kind === 'shrine' || this.s.kind === 'building')) {
       this.smokeClock -= dt;
       if (this.smokeClock <= 0) {
         this.smokeClock = this.health < 0.4 ? 0.18 : 0.4;
@@ -338,14 +380,34 @@ class StructureView {
     this.fallT = 0;
   }
 
-  /** Already down when we arrived (late join): just hide it. */
+  /** Already down when we arrived (late join): just hide it, supports and all. */
   hideNow(): void {
     this.down = true;
     for (const p of this.parts) p.obj.visible = false;
+    for (const sp of this.supports) sp.obj.visible = false;
     this.fallT = 99;
   }
 
+  /** Supports ride down with the bank under them; once the bridge is down they topple and drop. */
+  private updateSupports(dt: number): void {
+    for (const sp of this.supports) {
+      if (!sp.obj.visible) continue;
+      if (this.down) {
+        if (this.fallT < 0.15) continue;
+        const v = (sp.obj.userData.vy as number | undefined) ?? 0;
+        sp.obj.userData.vy = v - 900 * dt;
+        sp.obj.position.y += sp.obj.userData.vy * dt;
+        sp.obj.rotation.z += (sp.x < this.middle ? 1 : -1) * 1.2 * dt;
+        if (sp.obj.position.y < sp.y0 - 2600) sp.obj.visible = false;
+        continue;
+      }
+      const g = up(surfaceY(this.terrain, sp.x));
+      sp.obj.position.y = sp.y0 + Math.min(0, g - sp.groundUp);
+    }
+  }
+
   update(dt: number): void {
+    this.updateSupports(dt);
     if (this.shake > 0 && !this.down) {
       this.shake = Math.max(0, this.shake - dt);
       this.group.position.x = Math.sin(this.shake * 80) * this.shake * 6;
@@ -373,7 +435,16 @@ class StructureView {
     }
     for (const p of this.parts) {
       if (this.fallT < p.delay) continue;
-      if (this.s.kind === 'bridge' || this.s.kind === 'ship') p.obj.rotation.z += p.spin * dt * Math.min(1, this.fallT * 2);
+      if (this.s.kind === 'bridge' || this.s.kind === 'ship' || this.s.kind === 'walkway') p.obj.rotation.z += p.spin * dt * Math.min(1, this.fallT * 2);
+      if (this.s.kind === 'ice') {
+        // Broken ice tips up and slides under the water.
+        p.obj.rotation.z += p.spin * dt * Math.max(0, 1 - this.fallT);
+        p.vy -= 160 * dt;
+        p.obj.position.x += p.vx * dt;
+        p.obj.position.y += p.vy * dt;
+        if (this.fallT > 3.5) p.obj.visible = false;
+        continue;
+      }
       p.vy -= 900 * dt;
       p.obj.position.x += p.vx * dt;
       p.obj.position.y += p.vy * dt;
@@ -381,6 +452,12 @@ class StructureView {
       if (p.obj.position.y < -2400) p.obj.visible = false;
     }
   }
+}
+
+/** What a structure can ask the battle view for: smoke from a damaged building, a crack sound on ice. */
+export interface StructureEffects {
+  smoke: (x: number, y: number, heavy: boolean) => void;
+  crack?: (x: number, y: number) => void;
 }
 
 /** Windows on a concrete face: dark, a few lit, some smashed; streaks of grime and rust. */
@@ -432,10 +509,10 @@ export class Structures {
   readonly group = new THREE.Group();
   private readonly views: StructureView[];
 
-  constructor(mapId: MapId, quality: Quality, wrecked: readonly number[]) {
+  constructor(mapId: MapId, quality: Quality, wrecked: readonly number[], terrain: readonly number[]) {
     const layout = layoutFor(mapId);
     const rnd = mulberry32(77);
-    this.views = layout.structures.map((s) => new StructureView(s, quality, layout.base, rnd));
+    this.views = layout.structures.map((s) => new StructureView(s, quality, layout.base, rnd, terrain));
     for (const v of this.views) {
       this.group.add(v.group);
       if (wrecked.includes(v.s.id)) v.hideNow();
@@ -450,14 +527,14 @@ export class Structures {
    * `hp` from the snapshot, `wrecked` from the terrain sync. Returns structures that just came down,
    * so the battle view can throw up dust and play the crash.
    */
-  sync(hp: readonly number[], wrecked: readonly number[], dt: number, smoke: (x: number, y: number, heavy: boolean) => void): Structure[] {
+  sync(hp: readonly number[], wrecked: readonly number[], dt: number, effects: StructureEffects): Structure[] {
     const fell: Structure[] = [];
     for (const v of this.views) {
       if (wrecked.includes(v.s.id) && !v.down) {
         v.collapse();
         fell.push(v.s);
       }
-      v.setHp(hp[v.s.id] ?? v.s.hp, { smoke }, dt);
+      v.setHp(hp[v.s.id] ?? v.s.hp, effects, dt);
       v.update(dt);
     }
     return fell;

@@ -20,6 +20,12 @@ function KitMarks({ d }: { d: TankDesign }) {
       return <g><rect x={T.x - 12} y={tb + 3} width={20} height={11} className="tb__dark" /><path d={`M${T.x + 8} ${tb + 4} l5 2.5 -5 2.5z M${T.x + 8} ${tb + 9} l5 2.5 -5 2.5z`} className="tb__red" /></g>;
     case 'engineer':
       return <g><path d={`M${H.length / 2 + 2} ${H.bottom - 2} v18 h4 v-18z`} className="tb__hazard" /><path d={`M${-H.length / 2 + 12} ${H.top} l10 22 h3 l-10 -22z`} className="tb__hazard" /></g>;
+    case 'flamer':
+      // Fuel tanks on the back deck and a flame at the muzzle.
+      return <g><rect x={-H.length / 2 + 4} y={H.top} width={20} height={9} rx={4.5} className="tb__red" /><path d={`M${TANK.pivotX + TANK.barrelLength * 0.95} ${-TANK.pivotY + 12} q8 -2 10 4 q-4 -1 -6 3 q-1 -5 -4 -7z`} className="tb__hazard" /></g>;
+    case 'driller':
+      // A big drill bit on the nose.
+      return <path d={`M${H.length / 2 - 2} ${H.bottom + 3} l16 ${(H.top - H.bottom) / 2 - 3} l-16 ${(H.top - H.bottom) / 2 - 3}z`} className="tb__metal" />;
     default:
       return null;
   }

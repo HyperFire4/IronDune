@@ -3,7 +3,7 @@ import type { TankClassId } from '../constants/classes';
 export type GameMode = 'ffa' | 'team';
 export type TeamId = 'blue' | 'red';
 export type MapId = 'desert' | 'snowfield' | 'canyon' | 'islands' | 'moon' | 'junkyard' | 'volcano'
-  | 'cove' | 'graveyard' | 'temple' | 'storm';
+  | 'cove' | 'graveyard' | 'temple' | 'storm' | 'arctic' | 'rooftops';
 export type AmmoPreset = 'standard' | 'abundant';
 /** How well the computer opponents aim and choose their ammo. */
 export type BotSkill = 'easy' | 'normal' | 'hard';
@@ -30,6 +30,11 @@ export interface RoomSettings {
    * Optional so older saved settings still load.
    */
   timeLimit?: number;
+  /**
+   * v1.5: pick a random battlefield for every match (and every rematch). When the match starts the
+   * server writes the map it picked into `mapId`, so everyone can see which one it is.
+   */
+  randomMap?: boolean;
 }
 
 /** A settings change sent by the host. teamSizes may be partial. */

@@ -3,7 +3,10 @@ import {
   type ClientMessage, type RoomSettings, type SettingsPatch,
 } from '@irondune/shared';
 import { Segmented, Stepper, Toggle } from './controls';
-import { MapPreview } from './MapPreview';
+import { MapPreview, RandomPreview } from './MapPreview';
+
+/** Maps added in the latest update get a "New" badge. */
+const NEW_MAPS: readonly string[] = ['arctic', 'rooftops'];
 
 interface Props {
   settings: RoomSettings;
@@ -14,6 +17,7 @@ interface Props {
 export function RulesPanel({ settings: s, editable, send }: Props) {
   const set = (settings: SettingsPatch) => send({ type: 'updateSettings', settings });
   const off = !editable;
+  const random = s.randomMap === true;
   return (
     <section className="plate rules" aria-label="Match rules">
       <h2 className="plate__title" style={{ marginBottom: 0 }}>Match rules</h2>
@@ -28,15 +32,20 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
       <div className="rule">
         <span className="rule__label">Battlefield</span>
         <div className="maps" role="radiogroup" aria-label="Battlefield">
+          <button type="button" role="radio" className="map map--random" aria-checked={random} disabled={off} onClick={() => set({ randomMap: true })} title="A different battlefield every match">
+            <RandomPreview />
+            <span>Random</span>
+          </button>
           {MAP_IDS.map((id) => (
-            <button key={id} type="button" role="radio" className="map" aria-checked={s.mapId === id} disabled={off} onClick={() => set({ mapId: id })} title={MAPS[id].blurb}>
+            <button key={id} type="button" role="radio" className="map" aria-checked={!random && s.mapId === id} disabled={off} onClick={() => set({ mapId: id, randomMap: false })} title={MAPS[id].blurb}>
               <MapPreview mapId={id} />
               {MAPS[id].fun && <em className="map__badge">Fun</em>}
+              {NEW_MAPS.includes(id) && <em className="map__badge map__badge--new">New</em>}
               <span>{MAPS[id].name}</span>
             </button>
           ))}
         </div>
-        <p className="hint" style={{ marginTop: 6 }}>{MAPS[s.mapId].blurb}</p>
+        <p className="hint" style={{ marginTop: 6 }}>{random ? 'Random: a different battlefield is picked for every match, and every rematch.' : MAPS[s.mapId].blurb}</p>
       </div>
 
       {s.mode === 'ffa' ? (
@@ -90,7 +99,7 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
       <Toggle label="Wind" checked={s.wind} disabled={off} onChange={(wind) => set({ wind })} />
       <Toggle label="Tank classes" checked={s.classes !== false} disabled={off} onChange={(classes) => set({ classes })} />
       <p className="hint" style={{ marginTop: -6 }}>
-        {s.classes !== false ? 'Each player picks Heavy, Scout, Artillery, Sniper, Rocket or Engineer above.' : 'Off: a regular match, everyone in the classic tank.'}
+        {s.classes !== false ? 'Each player picks Heavy, Scout, Artillery, Sniper, Rocket, Engineer, Flamer or Driller above.' : 'Off: a regular match, everyone in the classic tank.'}
       </p>
     </section>
   );

@@ -27,6 +27,8 @@ export type AmmoId =
   | 'burn'
   // v1.4: time ran out, every tank loses health
   | 'overtime'
+  // v1.5: Flamer fire burning a tank, and ice melting under it
+  | 'fire'
   // Phase 11: the Rocket's guided missile, and tank abilities (shown as events, never fired)
   | 'missile'
   | 'wall'
@@ -196,6 +198,12 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     damage: 0, coreRadius: 0, blastRadius: 0,
     crater: { radius: 0, depth: 0 },
     look: { size: 0, tint: 0xb06bff },
+  },
+  fire: {
+    id: 'fire', name: 'Fire', blurb: '', selectable: false,
+    damage: 0, coreRadius: 0, blastRadius: 0,
+    crater: { radius: 0, depth: 0 },
+    look: { size: 0, tint: 0xff7a1a },
   },
   missile: {
     id: 'missile', name: 'Guided missile', blurb: '', selectable: false,

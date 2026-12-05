@@ -365,6 +365,74 @@ export class Effects {
     this.burners.push({ x, y, spread: 26, left: 1.4, clock: 0, rate: this.quality.level === 'low' ? 0.12 : 0.06, color: C('#ff7a2a') });
   }
 
+  // ------------------------------------------------------------ v1.5
+
+  /**
+   * One lick of flame from a patch of burning ground (Flamer). The fire view calls this many times
+   * a second for each patch; `fade` (0..1) makes a dying fire smaller and thinner.
+   */
+  flameLick(x: number, yDown: number, spread: number, fade: number, big: boolean): void {
+    const y = -yDown;
+    const px = x + rand(-1, 1) * spread;
+    this.glow.spawn({
+      x: px, y: y + rand(-2, 4), z: rand(-26, 30), vx: rand(-10, 10), vy: rand(50, 110) * (big ? 1.3 : 1),
+      life: rand(0.35, 0.7), size: [rand(12, 26) * (0.5 + fade * 0.5) * (big ? 1.3 : 1), 3], alpha: [0.9 * (0.4 + fade * 0.6), 0],
+      color: this.col.fire, color1: this.col.fireTrail,
+    });
+    if (Math.random() < 0.18) {
+      this.smoke.spawn({
+        x: px, y: y + 30, z: rand(-20, 20), vx: rand(-6, 6), vy: rand(30, 60),
+        life: rand(1.4, 2.4), size: [12, 46], alpha: [0.3 * fade, 0], color: this.col.soot, color1: this.col.smoke, drag: 0.3,
+      });
+    }
+    if (Math.random() < 0.05) {
+      this.streaks.spawn({ x: px, y: y + 6, vx: rand(-40, 40), vy: rand(120, 240), life: rand(0.4, 0.8), width: 1.6, color: this.col.spark, gravity: 200 });
+    }
+  }
+
+  /** A Flamer shell lands: a whoosh of flame along the ground. */
+  ignite(x: number, yDown: number, spread: number): void {
+    const y = -yDown;
+    this.fireball(x, y + 10, 0, 8, 40, 0.7, 40, C('#ff7a2a'));
+    this.flash(x, y, 3, C('#ff7a20'), 0.6);
+    for (let i = 0; i < (this.quality.level === 'low' ? 20 : 44); i += 1) {
+      this.glow.spawn({
+        x: x + rand(-1, 1) * spread, y: y + rand(0, 8), z: rand(-24, 24), vx: rand(-40, 40), vy: rand(80, 220),
+        life: rand(0.4, 0.9), size: [rand(14, 30), 3], alpha: [0.95, 0], color: this.col.hot, color1: this.col.fireTrail, drag: 1,
+      });
+    }
+  }
+
+  /** A Driller shell tunnelling: dirt and sparks spray up from the ground above it. */
+  drillSpray(x: number, yDown: number, dir: number): void {
+    const y = -yDown;
+    this.smoke.spawn({
+      x: x + rand(-6, 6), y: y + 2, z: rand(-14, 14), vx: -dir * rand(10, 50), vy: rand(30, 90), vz: rand(-15, 15),
+      life: rand(0.6, 1.1), size: [10, 34], alpha: [0.6, 0], color: this.col.dirt, color1: this.col.dust, drag: 1.4,
+    });
+    if (Math.random() < 0.5) {
+      this.streaks.spawn({ x: x + rand(-4, 4), y: y + 2, vx: -dir * rand(20, 120), vy: rand(120, 260), life: rand(0.3, 0.6), width: 2, color: this.col.dirt, gravity: 900 });
+    }
+  }
+
+  /** Something big falls into water (Arctic Base ice): a white burst of spray. */
+  splash(from: number, to: number, yDown: number): void {
+    const y = -yDown;
+    const lo = this.quality.level === 'low';
+    const w = to - from;
+    const white = C('#eaf6ff');
+    for (let i = 0; i < (lo ? 30 : 70); i += 1) {
+      const x = from + Math.random() * w;
+      this.streaks.spawn({ x, y, vx: rand(-90, 90), vy: rand(200, 520), life: rand(0.5, 1.1), width: rand(2, 4), color: white, gravity: 900, drag: 0.4 });
+    }
+    for (let i = 0; i < (lo ? 10 : 24); i += 1) {
+      this.smoke.spawn({
+        x: from + Math.random() * w, y: y + rand(0, 40), z: rand(-40, 30), vx: rand(-40, 40), vy: rand(20, 80),
+        life: rand(1, 1.8), size: [24, 90], alpha: [0.55, 0], color: white, color1: C('#b8d4e6'), drag: 1,
+      });
+    }
+  }
+
   /** A building comes down: a rolling wall of dust and falling chunks along its width. */
   collapse(from: number, to: number, yDown: number, height: number): void {
     const y = -yDown;

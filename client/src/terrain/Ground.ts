@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  ISLANDS, VOID_Y, WORLD, isVoid, layoutFor, structureAt, type MapLayout, type MatchInit, type Span,
+  ISLANDS, VOID_Y, WORLD, isStanding, isVoid, layoutFor, structureAt, type MapLayout, type MatchInit, type Span,
 } from '@irondune/shared';
 import { Noise2D, smoothstep } from '../game/noise';
 import { FACE_BOTTOM, FRONT_Z, PLAY_HALF_DEPTH, WALK_OFFSET } from '../game/space';
@@ -72,7 +72,7 @@ export class Ground {
     const base = this.layout.base;
     // Scenery height everywhere: the river gorge is part of it, the islands' gaps are not (they are hidden instead).
     // Junkyard's river, Pirate Cove's bay and the jungle ravines are real channels in the scenery too.
-    const channel = init.mapId === 'junkyard' || init.mapId === 'cove' || init.mapId === 'temple';
+    const channel = init.mapId === 'junkyard' || init.mapId === 'cove' || init.mapId === 'temple' || init.mapId === 'arctic';
     const gap = this.layout.gap;
     this.profile = channel ? (x) => (gap(x - 10) || gap(x + 10) ? GORGE_Y : base(x)) : base;
     this.cols = Math.floor((GROUND_X1 - GROUND_X0) / this.step) + 1;
@@ -179,7 +179,7 @@ export class Ground {
     if (x < 0 || x > WORLD.width) return this.profile(x);
     const c = Math.round(x);
     const st = structureAt(this.init.mapId, c, this.init.wrecked ?? []);
-    if (st) return st.kind === 'tower' || st.kind === 'tomb' || st.kind === 'crypt' || st.kind === 'shrine' ? this.layout.base(x) : this.gapSurface(x);
+    if (st) return isStanding(st.kind) ? this.layout.base(x) : this.gapSurface(x);
     if (isVoid(this.init.terrain[c]!)) return this.gapSurface(x);
     // Never blend with a gap next door: that would pull the edge down into a slope.
     const i = Math.floor(x);
@@ -240,6 +240,15 @@ export class Ground {
         const isle = smoothstep(0.16, 0.4, n.noise(x / 1300 + 5, z / 1100 + 2)) * (0.75 + (n.fbm(x / 300, z / 300, 2) + 0.5) * 0.5) * 1.7;
         return H * (roll * (1 - shore) + isle * shore) - 560 * shore;
       }
+      case 'icefield': {
+        // v1.5: a flat frozen sea with low pressure ridges, then glaciers and jagged icy peaks far back.
+        const ridges = Math.pow(Math.max(0, n.noise(x / 900 + 2, z / 300) * 2 - 0.6), 2) * 0.06;
+        const peaks = Math.pow(n.ridged(x / 2600 + 3, z / 2100, 5), 1.6) * 1.8 * smoothstep(3600, 8000, -z);
+        return H * (ridges + (n.fbm(x / 800, z / 800, 2) + 0.5) * 0.02 + peaks);
+      }
+      case 'metropolis':
+        // v1.5: city streets: flat. The buildings themselves are set pieces (see landmarks15.ts).
+        return H * (n.fbm(x / 1400, z / 1400, 2) + 0.5) * 0.3;
       case 'jungle': {
         // Rolling jungle hills, and steep rounded limestone towers (karsts) in the distance.
         const roll = (n.fbm(x / 700 + 3, z / 700, 3) + 0.5) * 0.45;

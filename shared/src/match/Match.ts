@@ -1,5 +1,5 @@
 import {
-  ABILITIES, ABILITY, AIM, AIRSTRIKE, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
+  ABILITIES, ABILITY, AIM, AIRSTRIKE, DRILL, FIRE, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
   TANK_CLASSES, WORLD, classOf, isPlayerAmmo,
   type AbilityId, type AmmoId, type AmmoSpec, type MapRules, type TankClassId,
 } from '../constants';
@@ -8,11 +8,11 @@ import {
   tankHitCenter, tankHitRadius, walkY,
 } from '../gameRules/ballistics';
 import { carveCrater, digRules, wreckStructure } from '../gameRules/craters';
-import { isVoid, layoutFor, type Structure } from '../gameRules/mapLayout';
+import { isStanding, isVoid, layoutFor, structureAt, type Structure } from '../gameRules/mapLayout';
 import { TurnQueue } from '../gameRules/turns';
 import { generateTerrain, mapWind, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
 import type {
-  BlastEvent, BlastHit, Crater, MatchInit, MatchPhase, MatchResult, MatchSnapshot, MineState, PlayerStats, RoomSettings, ShellState,
+  BlastEvent, BlastHit, Crater, FireState, MatchInit, MatchPhase, MatchResult, MatchSnapshot, MineState, PlayerStats, RoomSettings, ShellState,
   TankState, TeamId,
 } from '../types';
 
@@ -37,6 +37,17 @@ interface Shell extends ShellState {
   armAt: number;
   /** A guided missile after its turn: flies straight, no gravity or wind. */
   guided?: boolean;
+  /** v1.5 Driller: how far it may still tunnel (0 = an ordinary shell), and which way it digs. */
+  drill: number;
+  dir: 1 | -1;
+  /** v1.5: fired with Quake (bigger blast) or Inferno (bigger fire). */
+  quake?: boolean;
+  inferno?: boolean;
+}
+
+/** v1.5: a fire patch, with how hard it burns. */
+interface Fire extends FireState {
+  burn: number;
 }
 
 interface KeptBlast extends BlastEvent {
@@ -92,8 +103,13 @@ export class Match {
   private nextMineId = 1;
   /** v1.4 match clock: seconds left, or null with no time limit. */
   private clock: number | null = null;
-  /** Overtime: seconds until the next round of health loss. */
+  /** Overtime: seconds until the next drain tick is reported (the health itself drains every frame). */
   private drainIn = 0;
+  /** Overtime health lost since the last report, per tank. */
+  private drainHits: BlastHit[] = [];
+  /** v1.5: burning ground (Flamer). */
+  private fires: Fire[] = [];
+  private nextFireId = 1;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -208,6 +224,7 @@ export class Match {
     const cls = classOf(t);
     const from = muzzlePoint(this.terrain, t.x, t.facing, t.aim, cls.size);
     const volley = AMMO[ammo].behaviour?.volley;
+    const firstShell = this.shells.length;
     if (t.armed === 'missile') {
       // The Rocket's guided missile replaces this shot (the picked ammo is kept for later).
       if (ammo !== 'standard') t.stock[ammo] = (t.stock[ammo] ?? 0) + 1;
@@ -220,6 +237,15 @@ export class Match {
       }
     } else {
       this.spawn(t.id, ammo, launch(from, t.aim, t.power, cls.range), 0);
+    }
+    // v1.5: Driller shells tunnel, and Quake / Inferno power up this shot.
+    for (const sh of this.shells.slice(firstShell)) {
+      if (cls.drills) {
+        sh.drill = t.armed === 'quake' ? DRILL.quakeDistance : DRILL.distance;
+        sh.dir = t.facing;
+      }
+      if (t.armed === 'quake') sh.quake = true;
+      if (t.armed === 'inferno') sh.inferno = true;
     }
     if (t.armed === 'double') this.bonusFor = t.id;
     t.armed = null;
@@ -407,6 +433,7 @@ export class Match {
         ammo: s.ammo,
         ...(s.steer ? { steer: true } : {}),
         ...(s.guided ? { guided: true } : {}),
+        ...(s.drilling ? { drilling: true } : {}),
       })),
       blasts: this.blasts.map(({ age: _age, ...b }) => b),
       terrainVersion: this.init.terrainVersion,
@@ -415,11 +442,14 @@ export class Match {
       structures: [...this.structureHp],
       mines: this.mines.map((m) => ({ ...m })),
       clock: this.clock === null ? null : Math.round(this.clock * 10) / 10,
+      fires: this.fires.map(({ burn: _burn, ...f }) => ({ ...f })),
       result: this.result,
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
         stock: { ...t.stock },
         abilities: { ...t.abilities },
+        // Overtime drains health smoothly, so it can be fractional. Never show a live tank at 0.
+        hp: Math.ceil(t.hp * 10) / 10,
         x: Math.round(t.x * 100) / 100,
         y: Math.round(t.y * 100) / 100,
         angle: Math.round(t.angle * 1000) / 1000,
@@ -472,6 +502,8 @@ export class Match {
     this.shells.push({
       id: this.nextShellId++, owner, ammo, x: p.x, y: p.y, vx: p.vx, vy: p.vy, age, armAt,
       bounces: AMMO[ammo].behaviour?.bounces ?? 0,
+      drill: 0,
+      dir: p.vx < 0 ? -1 : 1,
     });
   }
 
@@ -480,6 +512,10 @@ export class Match {
     this.shells = []; // anything spawned during this step (bomblets, embers, bombs) lands here
     const survivors: Shell[] = [];
     for (const s of flying) {
+      if (s.drilling) {
+        if (this.stepDrill(s)) survivors.push(s);
+        continue;
+      }
       const prev = { x: s.x, y: s.y };
       const wasRising = s.vy < 0;
       if (s.guided) {
@@ -511,6 +547,9 @@ export class Match {
           survivors.push(s);
           continue;
         }
+        const drill = s.drill > 0 ? this.startDrill(s, c.x) : 'no';
+        if (drill === 'drilling') survivors.push(s);
+        if (drill !== 'no') continue;
         this.detonate(s, c.x, c.y);
         continue;
       }
@@ -530,7 +569,10 @@ export class Match {
 
   /** A shell explodes, and whatever it carries comes out. */
   private detonate(s: Shell, x: number, y: number): void {
-    this.explode(x, y, s.owner, s.ammo);
+    this.explode(x, y, s.owner, s.ammo, s.quake === true);
+    // Flamer: the ground where it lands catches fire.
+    const owner = this.tanks.get(s.owner);
+    if (owner && classOf(owner).ignites) this.ignite(x, s.owner, s.inferno === true, AMMO[s.ammo].blastRadius / AMMO.standard.blastRadius);
     const b = AMMO[s.ammo].behaviour;
     if (b?.splashOnImpact) {
       const { count, speed, child } = b.splashOnImpact;
@@ -564,8 +606,17 @@ export class Match {
     return undefined;
   }
 
-  private explode(x: number, y: number, owner: string, ammoId: AmmoId): void {
-    const ammo = this.ownerAmmo(owner, AMMO[ammoId]);
+  private explode(x: number, y: number, owner: string, ammoId: AmmoId, quake = false): void {
+    let ammo = this.ownerAmmo(owner, AMMO[ammoId]);
+    if (quake) {
+      ammo = {
+        ...ammo,
+        damage: Math.round(ammo.damage * DRILL.quakeDamage),
+        coreRadius: ammo.coreRadius * DRILL.quakeBlast,
+        blastRadius: ammo.blastRadius * DRILL.quakeBlast,
+        crater: { radius: ammo.crater.radius * DRILL.quakeBlast, depth: ammo.crater.depth * 1.2 },
+      };
+    }
     const hits: BlastHit[] = [];
     // Damage is worked out against the ground as it was a moment ago, before this blast digs it up.
     const hurtNow: { t: Tank; damage: number }[] = [];
@@ -576,7 +627,9 @@ export class Match {
       if (damage > 0 && this.hurt(t, damage, owner, hits) > 0) hurtNow.push({ t, damage });
     }
     const wreck = this.damageStructures(x, y, ammo);
+    const before = this.rules.fallDamage ? new Map([...this.tanks.values()].map((t) => [t.id, t.y])) : null;
     const crater = this.dig(x, y, ammo, wreck);
+    if (before) this.fallHurt(before, owner, hits);
     // Fun maps: the blast shoves the tanks it hurt. A shove over an edge is a fall.
     if (this.rules.knockback > 0) {
       for (const { t, damage } of hurtNow) {
@@ -674,10 +727,37 @@ export class Match {
       const dy = Math.max(0, st.top(cx) - y - 6); // a burst above the roof is further away
       const dmg = damageAt(Math.hypot(dx, dy), ammo);
       if (dmg <= 0) continue;
+      if (st.minHit && dmg < st.minHit) continue; // v1.5: too light to hurt it
       this.structureHp[st.id] = Math.max(0, this.structureHp[st.id]! - dmg);
       if (this.structureHp[st.id] === 0) down.push(st.id);
     }
+    return this.withDependents(down);
+  }
+
+  /** v1.5: whatever hangs off a structure that is coming down (city walkways) comes down with it. */
+  private withDependents(down: number[]): number[] {
+    if (down.length === 0) return down;
+    for (const st of this.structures) {
+      if (down.includes(st.id) || this.wrecked.includes(st.id)) continue;
+      if (st.dependsOn?.some((id) => down.includes(id))) {
+        this.structureHp[st.id] = 0;
+        down.push(st.id);
+      }
+    }
     return down;
+  }
+
+  /**
+   * v1.5 City Rooftops: tanks that dropped a long way because the roof (or walkway) under them
+   * gave way take damage from the fall, booked to whoever brought it down.
+   */
+  private fallHurt(before: Map<string, number>, owner: string, hits: BlastHit[]): void {
+    for (const t of this.tanks.values()) {
+      if (!t.alive) continue;
+      const drop = t.y - (before.get(t.id) ?? t.y);
+      if (drop <= MATCH.safeDrop) continue;
+      this.hurt(t, Math.min(35, Math.round((drop - MATCH.safeDrop) / 6)), owner, hits, true);
+    }
   }
 
   /** Pushes a tank along the ground (knockback). Stops at walls, other tanks and the map edge. */
@@ -752,7 +832,12 @@ export class Match {
     if (!result) return false;
     this.result = {
       ...result,
-      stats: [...this.stats.values()].map((s) => ({ ...s })),
+      stats: [...this.stats.values()].map((s) => ({
+        ...s,
+        damage: Math.round(s.damage),
+        taken: Math.round(s.taken),
+        selfDamage: Math.round(s.selfDamage),
+      })),
       turns: this.turn,
       seconds: Math.round(this.elapsed),
     };
@@ -782,6 +867,7 @@ export class Match {
     this.shells = [];
     this.bonusFor = null;
     this.drainIn = OVERTIME.every;
+    this.drainHits = [];
     for (const t of this.tanks.values()) {
       t.move = 0;
       t.moving = false;
@@ -792,13 +878,20 @@ export class Match {
     }
   }
 
+  /**
+   * v1.5: every tank loses OVERTIME.drain health per second, continuously (a little every frame,
+   * not in steps). Once a second, or the moment a tank runs out, the loss is reported as one event
+   * so the HUD can tick and the kill feed can say who ran out of time.
+   */
   private tickOvertime(dt: number): boolean {
+    const amount = OVERTIME.drain * dt;
+    for (const t of this.tanks.values()) if (t.alive) this.hurt(t, amount, HAZARD_OWNER, this.drainHits);
     this.drainIn -= dt;
-    if (this.drainIn > 0) return false;
-    this.drainIn += OVERTIME.every;
-    const hits: BlastHit[] = [];
-    for (const t of this.tanks.values()) if (t.alive) this.hurt(t, OVERTIME.drain, HAZARD_OWNER, hits);
-    if (hits.length) {
+    const out = this.drainHits.some((h) => h.killed);
+    if ((this.drainIn <= 0 || out) && this.drainHits.length) {
+      this.drainIn = OVERTIME.every;
+      const hits = this.drainHits.map((h) => ({ ...h, damage: Math.max(1, Math.round(h.damage)) }));
+      this.drainHits = [];
       this.blasts.push({ id: this.nextBlastId++, x: 0, y: 0, radius: 0, owner: HAZARD_OWNER, ammo: 'overtime', hits, crater: null, age: 0 });
     }
     // Tanks that went down together leave nobody: a draw (checkOver gives no winner).
@@ -847,10 +940,156 @@ export class Match {
     this.bonusFor = null;
     this.wind = this.settings.wind ? mapWind(this.init.mapId, this.random) : 0;
     this.timeLeft = next && this.settings.turnSeconds > 0 ? this.settings.turnSeconds : null;
-    // Starting a turn in lava burns. If that finishes the tank, the turn moves on.
-    if (next && this.burn(this.tanks.get(next.id)!)) {
-      if (!this.checkOver()) this.beginTurn();
+    // v1.5: fires burn down a turn (and melt ice under them).
+    this.ageFires();
+    if (this.checkOver()) return;
+    // Starting a turn in lava or fire burns. If that finishes the tank, the turn moves on.
+    if (next) {
+      const t = this.tanks.get(next.id)!;
+      if (!t.alive || this.burn(t) || this.fireBurn(t)) {
+        if (!this.checkOver()) this.beginTurn();
+      }
     }
+  }
+
+  // -------------------------------------------------------------- v1.5 Flamer fire
+
+  /** A Flamer shell landed: the ground there catches fire (not over water or a gap). */
+  private ignite(x: number, owner: string, big: boolean, scale: number): void {
+    const cx = Math.min(WORLD.width, Math.max(0, x));
+    if (isVoid(this.terrain[Math.round(cx)]!)) return;
+    const k = Math.min(1.25, Math.max(0.6, scale));
+    const radius = Math.round((big ? FIRE.infernoRadius : FIRE.radius) * k);
+    const turns = big ? FIRE.infernoTurns : FIRE.turns;
+    const burn = big ? FIRE.infernoBurn : FIRE.burn;
+    // Landing on its own fire again just stokes it.
+    const same = this.fires.find((f) => f.owner === owner && Math.abs(f.x - cx) < Math.max(f.radius, radius) * 0.6);
+    if (same) {
+      same.turns = Math.max(same.turns, turns);
+      same.radius = Math.max(same.radius, radius);
+      same.burn = Math.max(same.burn, burn);
+      return;
+    }
+    this.fires.push({ id: this.nextFireId++, x: Math.round(cx * 10) / 10, radius, turns, owner, burn, ...(big ? { big: true } : {}) });
+    while (this.fires.length > FIRE.maxPatches) this.fires.shift();
+  }
+
+  /** Each turn every fire burns down a little, goes out over water, and melts any ice under it. */
+  private ageFires(): void {
+    if (this.fires.length === 0) return;
+    for (const f of this.fires) f.turns -= 1;
+    this.fires = this.fires.filter((f) => f.turns > 0 && !isVoid(this.terrain[Math.round(f.x)]!));
+    for (const f of [...this.fires]) {
+      const melted: number[] = [];
+      for (const st of this.structures) {
+        if (st.kind !== 'ice' || this.wrecked.includes(st.id)) continue;
+        if (st.to < f.x - f.radius || st.from > f.x + f.radius) continue;
+        this.structureHp[st.id] = Math.max(0, this.structureHp[st.id]! - FIRE.melt);
+        if (this.structureHp[st.id] === 0) melted.push(st.id);
+      }
+      if (melted.length === 0) continue;
+      // The ice gives way: anyone on it goes into the lake.
+      const hits: BlastHit[] = [];
+      const y = walkY(this.terrain, f.x);
+      const crater = this.dig(f.x, y, AMMO.fire, this.withDependents(melted));
+      this.checkFalls(f.owner, hits);
+      this.blasts.push({ id: this.nextBlastId++, x: f.x, y: Math.round(y * 10) / 10, radius: 0, owner: f.owner, ammo: 'fire', hits, crater, age: 0 });
+    }
+    this.fires = this.fires.filter((f) => !isVoid(this.terrain[Math.round(f.x)]!));
+  }
+
+  /** The fire a tank is standing in, if an enemy lit it. */
+  fireAt(t: { id: string; x: number; team: TeamId | null }): FireState | undefined {
+    return this.fires.find((f) => {
+      if (Math.abs(t.x - f.x) > f.radius) return false;
+      if (f.owner === t.id) return false;
+      const lit = this.tanks.get(f.owner);
+      return !(t.team !== null && lit?.team === t.team);
+    });
+  }
+
+  /** A tank starting its turn in an enemy's fire gets burned. Returns true if that destroyed it. */
+  private fireBurn(t: Tank): boolean {
+    if (!t.alive) return false;
+    const f = this.fireAt(t) as Fire | undefined;
+    if (!f) return false;
+    const hits: BlastHit[] = [];
+    this.hurt(t, f.burn, f.owner, hits);
+    this.blasts.push({
+      id: this.nextBlastId++,
+      x: Math.round(t.x * 10) / 10,
+      y: Math.round(walkY(this.terrain, t.x) * 10) / 10,
+      radius: 0,
+      owner: f.owner,
+      ammo: 'fire',
+      hits,
+      crater: null,
+      age: 0,
+    });
+    return !t.alive;
+  }
+
+  // -------------------------------------------------------------- v1.5 Driller
+
+  /** Where a tunnelling shell runs: under the ground, or under a tomb, hut or tower standing on it. */
+  private drillGround(x: number): number {
+    const c = Math.round(Math.min(WORLD.width, Math.max(0, x)));
+    const st = structureAt(this.init.mapId, c, this.wrecked);
+    if (st && isStanding(st.kind) && st.kind !== 'building') return layoutFor(this.init.mapId).base(x) - MATCH.groundBand * 0.5;
+    return walkY(this.terrain, x);
+  }
+
+  /**
+   * A Driller shell hit the ground: it starts tunnelling, in the direction it was flying.
+   * 'no' means it could not (it hit water or a gap) and should just explode.
+   */
+  private startDrill(s: Shell, x: number): 'drilling' | 'boom' | 'no' {
+    const c = Math.round(Math.min(WORLD.width, Math.max(0, x)));
+    if (isVoid(this.terrain[c]!)) return 'no';
+    if (Math.abs(s.vx) > 20) s.dir = s.vx < 0 ? -1 : 1;
+    s.drilling = true;
+    s.x = x;
+    s.y = this.drillGround(x) + DRILL.depth;
+    s.vx = s.dir * DRILL.speed;
+    s.vy = 0;
+    // Landed right on top of an enemy's spot: no need to dig any further.
+    if (this.drillVictim(s)) {
+      this.detonate(s, s.x, this.drillGround(s.x) + 4);
+      return 'boom';
+    }
+    return 'drilling';
+  }
+
+  /** An enemy tank sitting right above the tunnelling shell. */
+  private drillVictim(s: Shell): Tank | undefined {
+    const owner = this.tanks.get(s.owner);
+    for (const t of this.tanks.values()) {
+      if (!t.alive || t.id === s.owner) continue;
+      if (owner && t.team !== null && t.team === owner.team) continue;
+      if (Math.abs(t.x - s.x) < tankHitRadius(t) * 0.7) return t;
+    }
+    return undefined;
+  }
+
+  /** One step underground. Returns false once the shell has blown up. */
+  private stepDrill(s: Shell): boolean {
+    const step = DRILL.speed * SHELL.step;
+    const nx = s.x + s.dir * step;
+    s.age += SHELL.step;
+    s.drill -= step;
+    const c = Math.round(nx);
+    if (nx < 0 || nx > WORLD.width || isVoid(this.terrain[c]!)) {
+      // Dug out into a gap or off the map: it blows where it is.
+      this.detonate(s, s.x, this.drillGround(s.x) + 4);
+      return false;
+    }
+    s.x = nx;
+    s.y = this.drillGround(nx) + DRILL.depth;
+    if (this.drillVictim(s) || s.drill <= 0) {
+      this.detonate(s, s.x, this.drillGround(s.x) + 4);
+      return false;
+    }
+    return true;
   }
 
   /** True if ground at x is under the lava. */
