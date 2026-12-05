@@ -15,8 +15,6 @@ export const GROUND_X1 = WORLD.width + 2200;
 export const GROUND_BACK = -1500;
 /** Junkyard: the river gorge's floor (y down). The water sits a little above it. */
 export const GORGE_Y = 1060;
-/** Sky Islands: how far the end islands reach past the playable edges. */
-const ISLAND_OVERHANG = 300;
 
 /** Depth rows of the ground mesh, front to back. Dense near the battle line, sparse far away. */
 const ROWS = [
@@ -158,7 +156,7 @@ export class Ground {
   /** True if the battle line has ground at x. Only Sky Islands has places that do not. */
   private solidAt(x: number): boolean {
     if (!this.islands) return true;
-    if (x < 0 || x > WORLD.width) return x > -ISLAND_OVERHANG && x < WORLD.width + ISLAND_OVERHANG;
+    if (x < 0 || x > WORLD.width) return false;
     const c = Math.round(x);
     if (isVoid(this.init.terrain[c]!)) return false;
     return structureAt(this.init.mapId, c, this.init.wrecked ?? []) === null; // rope bridges are drawn on their own
@@ -167,8 +165,7 @@ export class Ground {
   /** Sky Islands: how far back from the battle line the island at x reaches (world units behind PLAY_HALF_DEPTH). */
   private islandDepth(x: number): number {
     let edge = Infinity;
-    const ranges = ISLANDS.map(([a, b]) => [a <= 0 ? -ISLAND_OVERHANG : a, b >= WORLD.width ? WORLD.width + ISLAND_OVERHANG : b]);
-    for (const [a, b] of ranges) if (x >= a! && x <= b!) edge = Math.min(x - a!, b! - x);
+    for (const [a, b] of ISLANDS) if (x >= a && x <= b) edge = Math.min(x - a, b - x);
     if (edge === Infinity) return 0;
     const wob = 1 + 0.25 * Math.sin(x / 140) + 0.12 * Math.sin(x / 47 + 1);
     return Math.min(260 * wob, 30 + edge * 1.6 * wob);

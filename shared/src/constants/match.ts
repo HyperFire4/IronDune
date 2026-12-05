@@ -1,9 +1,16 @@
 /**
  * Playable world, in world units. The camera may show extra scenery beyond the left/right edges.
- * Phase 6 widened it from 1600 to 2400, Phase 7 (the 3D remake) to 3600.
+ * Phase 6 widened it from 1600 to 2400, Phase 7 (the 3D remake) to 3600, v1.3 to 5400.
  * Server and client must agree on it, so deploy both after changing it.
+ *
+ * v1.3: every map grew by half, all of it added BEHIND the spawns. The 3600-wide map as it was
+ * (the "core") now sits in the middle, starting at x = `expand`, with 900 new units at each end.
+ * Spawns stay exactly where they were on the core, so the fight starts the same distance apart.
  */
-export const WORLD = { width: 3600, height: 900, margin: 400 } as const;
+export const WORLD = { width: 5400, height: 900, margin: 400, expand: 900, coreWidth: 3600 } as const;
+
+/** Turns a position on the old 3600-wide map into today's world x. */
+export const coreX = (x: number): number => x + WORLD.expand;
 
 export const MATCH = {
   maxHp: 100,

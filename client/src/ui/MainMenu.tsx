@@ -155,7 +155,7 @@ export function MainMenu({ onOpen }: { onOpen: (p: Panel) => void }) {
       <footer className="menu__foot">
         <ServerPill />
         {showingLive && caption && <p className="menu__caption"><span className="menu__rec" aria-hidden="true" />Live · {caption}</p>}
-        <p className="menu__ver">Version 1.2</p>
+        <p className="menu__ver">Version 1.3</p>
       </footer>
     </main>
   );

@@ -1,4 +1,4 @@
-import { MAPS, MATCH, WORLD } from '../constants';
+import { MAPS, MATCH, WORLD, coreX } from '../constants';
 import type { GameMode, MapId, TeamId } from '../types';
 import { layoutFor, spawnSafe } from './mapLayout';
 
@@ -12,12 +12,36 @@ const TAU = Math.PI * 2;
 const bump = (x: number, at: number, width: number) => Math.exp(-(((x - at) / width) ** 2));
 
 /**
- * Solid ground height (y grows downward) for any x, including the scenery outside the playable area.
- * Hand-authored per map. Ramps are kept gentle enough for tanks to climb.
+ * Solid ground height (y grows downward) for any world x, including the scenery outside the playable area.
  * Gaps (sky between islands, the river under the bridge) and buildings are not part of this: see mapLayout.
+ *
+ * v1.3: the maps grew by half, behind the spawns. Each map is still drawn on its old 3600-wide
+ * "core" (see WORLD.expand), and the new ground at both ends is that same land carrying on, plus
+ * one extra ridge far back on each side to hide behind. Sky Islands did not grow.
  */
 export function terrainProfile(mapId: MapId): (x: number) => number {
-  const C = WORLD.width / 2;
+  const f = coreProfile(mapId);
+  const C = WORLD.coreWidth / 2;
+  const ridge = BACK_RIDGE[mapId];
+  return (wx) => {
+    const x = wx - WORLD.expand;
+    if (!ridge) return f(x);
+    return f(x) - ridge * bump(Math.abs(x - C), 2330, 230);
+  };
+}
+
+/** Height of the extra ridge near each far end of the grown maps. */
+const BACK_RIDGE: Record<MapId, number> = {
+  desert: 70, snowfield: 75, canyon: 45, islands: 0, moon: 55, junkyard: 40, volcano: 60,
+  cove: 50, graveyard: 70, temple: 45, storm: 50,
+};
+
+/**
+ * Hand-authored ground per map, on the map's old 3600-wide core (x = 0 is the old left edge).
+ * Ramps are kept gentle enough for tanks to climb.
+ */
+function coreProfile(mapId: MapId): (x: number) => number {
+  const C = WORLD.coreWidth / 2;
   switch (mapId) {
     case 'desert':
       // Long rolling dunes, with one bigger dune ridge on each side to hide behind.
@@ -128,7 +152,7 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
         const u = Math.abs(x - C);
         let steps = 0;
         for (let k = 0; k < 4; k += 1) steps += 40 * smooth((330 - k * 80 - u) / 52);
-        return 600 - steps + 10 * Math.sin((x * TAU) / 460 + 1.1) + 5 * Math.sin((x * TAU) / 150) - 40 * bump(x, 300, 140) - 40 * bump(x, WORLD.width - 300, 140);
+        return 600 - steps + 10 * Math.sin((x * TAU) / 460 + 1.1) + 5 * Math.sin((x * TAU) / 150) - 40 * bump(x, 300, 140) - 40 * bump(x, WORLD.coreWidth - 300, 140);
       };
     case 'storm':
       // Open grassy plains with long low hills: nowhere to hide from the sky.
@@ -143,6 +167,7 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
 
 /** Moon craters: where, how wide, how deep. */
 const MOON_CRATERS: readonly [number, number, number][] = [
+  [-520, 150, 46], [-150, 70, 20], [4120, 150, 46], [3760, 70, 20],
   [420, 120, 40], [1150, 170, 55], [1800, 110, 38], [2470, 170, 55], [3200, 120, 40], [2950, 60, 18], [660, 60, 18],
 ];
 
@@ -227,10 +252,12 @@ export function spawnPositions(
   };
 
   if (mode === 'team') {
-    spread(teams.flatMap((t, i) => (t === 'blue' ? [i] : [])), 90, W * 0.3);
-    spread(teams.flatMap((t, i) => (t === 'red' ? [i] : [])).reverse(), W - 90, W * 0.7);
+    // Spawns sit where they always did on the map's core; the new ground is behind them.
+    const K = WORLD.coreWidth;
+    spread(teams.flatMap((t, i) => (t === 'blue' ? [i] : [])), coreX(90), coreX(K * 0.3));
+    spread(teams.flatMap((t, i) => (t === 'red' ? [i] : [])).reverse(), coreX(K - 90), coreX(K * 0.7));
   } else {
-    spread(teams.map((_, i) => i), 150, W - 150);
+    spread(teams.map((_, i) => i), coreX(150), coreX(WORLD.coreWidth - 150));
   }
   return out;
 }

@@ -1,4 +1,4 @@
-import { MAPS, WORLD } from '../constants';
+import { MAPS, WORLD, coreX } from '../constants';
 import type { MapId } from '../types';
 // terrain.ts imports this file too; only the profile function is used, and only at call time.
 import { terrainProfile } from './terrain';
@@ -50,21 +50,30 @@ const smooth = (v: number) => {
 
 // ------------------------------------------------------------------ islands
 
-/** Floating islands, as inclusive x ranges. Gaps between them are open sky. */
+/**
+ * Floating islands, as inclusive x ranges. Gaps between them are open sky.
+ * v1.3: no border flags any more. The two end islands stop where their land visibly ends, and past
+ * that is open sky on every side: drive (or get blasted) off the end and you fall.
+ */
 export const ISLANDS: readonly [number, number][] = [
-  [0, 640], [800, 1420], [1600, 2000], [2180, 2800], [2960, WORLD.width],
+  [coreX(-300), coreX(640)], [coreX(800), coreX(1420)], [coreX(1600), coreX(2000)], [coreX(2180), coreX(2800)],
+  [coreX(2960), coreX(WORLD.coreWidth + 300)],
 ];
+
+/** The part of the world worth looking at: Sky Islands is open sky past its end islands. */
+export function playSpan(mapId: MapId): [number, number] {
+  if (mapId === 'islands') return [ISLANDS[0]![0], ISLANDS[ISLANDS.length - 1]![1]];
+  return [0, WORLD.width];
+}
 
 function islandAt(x: number): [number, number] | null {
   for (const r of ISLANDS) if (x >= r[0] && x <= r[1]) return r;
   return null;
 }
 
-/** Distance from x to the nearest edge that drops into the sky (the world's own edges do not count). */
+/** Distance from x to the nearest edge that drops into the sky. */
 function edgeDistance(x: number, r: [number, number]): number {
-  const left = r[0] <= 0 ? Infinity : x - r[0];
-  const right = r[1] >= WORLD.width ? Infinity : r[1] - x;
-  return Math.min(left, right);
+  return Math.min(x - r[0], r[1] - x);
 }
 
 function islandsLayout(): MapLayout {
@@ -81,8 +90,8 @@ function islandsLayout(): MapLayout {
     return top(x) + 70 + 200 * smooth(edgeDistance(x, r) / 230);
   };
   const ropes: Structure[] = [
-    [640, 800],
-    [2800, 2960],
+    [coreX(640), coreX(800)],
+    [coreX(2800), coreX(2960)],
   ].map(([a, b], i) => {
     const ya = top(a!);
     const yb = top(b!);
@@ -112,7 +121,7 @@ function islandsLayout(): MapLayout {
 // ------------------------------------------------------------------ junkyard
 
 /** The river gorge in the middle of Junkyard City. */
-export const RIVER: readonly [number, number] = [1700, 1900];
+export const RIVER: readonly [number, number] = [coreX(1700), coreX(1900)];
 
 function junkyardLayout(): MapLayout {
   const base = terrainProfile('junkyard');
@@ -130,15 +139,15 @@ function junkyardLayout(): MapLayout {
   const ya = base(RIVER[0]);
   const yb = base(RIVER[1]);
   const structures: Structure[] = [
-    tower(0, 690, 810, 420, 70),
-    tower(1, 1240, 1330, 480, 55),
+    tower(0, coreX(690), coreX(810), 420, 70),
+    tower(1, coreX(1240), coreX(1330), 480, 55),
     {
       id: 2, kind: 'bridge', from: RIVER[0] + 1, to: RIVER[1] - 1, hp: 60,
       top: (x) => ya + ((yb - ya) * (x - RIVER[0])) / (RIVER[1] - RIVER[0]),
       rubble: () => VOID_Y,
     },
-    tower(3, 2270, 2360, 480, 55),
-    tower(4, 2790, 2910, 420, 70),
+    tower(3, coreX(2270), coreX(2360), 480, 55),
+    tower(4, coreX(2790), coreX(2910), 420, 70),
   ];
   return {
     mapId: 'junkyard',
@@ -153,7 +162,7 @@ function junkyardLayout(): MapLayout {
 // ------------------------------------------------------------------ Phase 11 maps
 
 /** The bay in Pirate Cove (open sea between the beaches). */
-export const BAY: readonly [number, number] = [1480, 2120];
+export const BAY: readonly [number, number] = [coreX(1480), coreX(2120)];
 
 function coveLayout(): MapLayout {
   const base = terrainProfile('cove');
@@ -191,13 +200,16 @@ function graveyardLayout(): MapLayout {
     };
   };
   const structures: Structure[] = [
-    block(0, 'tomb', 640, 14, 46, 18),
-    block(1, 'tomb', 1020, 16, 54, 20),
-    block(2, 'tomb', 1320, 13, 40, 16),
+    block(0, 'tomb', coreX(640), 14, 46, 18),
+    block(1, 'tomb', coreX(1020), 16, 54, 20),
+    block(2, 'tomb', coreX(1320), 13, 40, 16),
     block(3, 'crypt', C, 80, 120, 80),
-    block(4, 'tomb', 2280, 13, 40, 16),
-    block(5, 'tomb', 2580, 16, 54, 20),
-    block(6, 'tomb', 2960, 14, 46, 18),
+    block(4, 'tomb', coreX(2280), 13, 40, 16),
+    block(5, 'tomb', coreX(2580), 16, 54, 20),
+    block(6, 'tomb', coreX(2960), 14, 46, 18),
+    // v1.3: a few more on the new ground behind each side.
+    block(7, 'tomb', coreX(-420), 15, 50, 18),
+    block(8, 'tomb', coreX(WORLD.coreWidth + 420), 15, 50, 18),
   ];
   return {
     mapId: 'graveyard', base, gap: () => false, bottom: null, structures,
@@ -206,7 +218,7 @@ function graveyardLayout(): MapLayout {
 }
 
 /** Jungle Temple ravines, crossed by vine bridges. */
-export const RAVINES: readonly [number, number][] = [[880, 1020], [2580, 2720]];
+export const RAVINES: readonly [number, number][] = [[coreX(880), coreX(1020)], [coreX(2580), coreX(2720)]];
 
 function templeLayout(): MapLayout {
   const base = terrainProfile('temple');

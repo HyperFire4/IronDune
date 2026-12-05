@@ -214,7 +214,13 @@ export function Hud() {
                 }}
                 onClick={(e) => { e.currentTarget.blur(); aimControl.fire(); }}
               >
-                Fire
+                {touch && (
+                  <svg className="fire__reticle" viewBox="0 0 48 48" aria-hidden="true">
+                    <circle cx="24" cy="24" r="21" />
+                    <path d="M24 0v6M24 42v6M0 24h6M42 24h6" />
+                  </svg>
+                )}
+                <span className="fire__label">Fire</span>
               </Button>
             )}
           </div>
@@ -247,15 +253,16 @@ export function Hud() {
       <Results />
 
       {menu && (
-        <Dialog title="Match menu" onClose={() => setMenu(false)}>
+        <Dialog title="Match menu" onClose={() => setMenu(false)} className="dialog--match">
+          {/* v1.3: the way out comes first, so it is always on screen, even on a short phone screen. */}
+          <div className="dialog__actions match-menu__actions">
+            <Button variant="danger" onClick={leaveRoom}>{spectating ? 'Stop watching' : 'Leave match'}</Button>
+            {isHost && <Button onClick={() => send({ type: 'returnToLobby' })}>Back to lobby</Button>}
+            <Button variant="ghost" onClick={() => setMenu(false)}>Keep playing</Button>
+          </div>
+          <p className="plate__sub">{spectating ? 'You are watching this match.' : 'Leaving ends your part in this match.'}</p>
           <SoundFields />
           <GraphicsField />
-          <p className="plate__sub">{spectating ? 'You are watching this match.' : 'Leaving ends your part in this match.'}</p>
-          <div className="dialog__actions" style={{ justifyContent: 'flex-start' }}>
-            <Button variant="ghost" onClick={() => setMenu(false)}>Keep playing</Button>
-            {isHost && <Button onClick={() => send({ type: 'returnToLobby' })}>Back to lobby</Button>}
-            <Button variant="danger" onClick={leaveRoom}>{spectating ? 'Stop watching' : 'Leave match'}</Button>
-          </div>
         </Dialog>
       )}
     </div>

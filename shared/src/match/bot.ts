@@ -10,6 +10,8 @@ type Stage = 'think' | 'drive' | 'aim' | 'ready' | 'run' | 'done';
 
 const ANGLE_RATE = 70; // degrees per second, so the barrel visibly swings
 const POWER_RATE = 55;
+/** Further apart than this (world units) and the bot drives toward its target before shooting. */
+const BOT_CLOSE_IN = 3000;
 
 /**
  * The computer opponent. Each turn it picks the nearest enemy, maybe repositions, solves the
@@ -102,6 +104,14 @@ export class BotBrain {
     if (escape && me.fuel > 10) {
       this.dir = escape.dir;
       this.driveFor = escape.dist / (MATCH.moveSpeed * classOf(me).speed);
+      this.stage = 'drive';
+      return;
+    }
+    // v1.3 maps are wider: an enemy hiding far back may be out of reach, so close in first.
+    const foe = s.tanks.find((t) => t.id === this.targetId && t.alive);
+    if (foe && Math.abs(foe.x - me.x) > BOT_CLOSE_IN && me.fuel > 30) {
+      this.dir = foe.x > me.x ? 1 : -1;
+      this.driveFor = Math.min(me.fuel, Math.abs(foe.x - me.x) - BOT_CLOSE_IN + 200) / (MATCH.moveSpeed * classOf(me).speed);
       this.stage = 'drive';
       return;
     }

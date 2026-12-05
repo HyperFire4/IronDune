@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> **Version 1.2** (Phase 11b). Six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
+> **Version 1.3**. Maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
 
 ## Run it
 ```bash
@@ -312,3 +312,27 @@ The pieces are in `client/src/terrain/landmarks11b.ts`.
 fading dashed line). The bottom-right buttons are lined up on a grid: aim readout and End turn on top, abilities in a row,
 then ammo and Fire. The map tip sits at the bottom between the drive buttons and the Fire cluster.
 
+
+
+## Version 1.3: bigger maps, open Sky Islands, better tanks, phone fixes
+
+- **Bigger maps.** `WORLD.width` is now 5400 (was 3600). Every map is still drawn on its old
+  3600-wide "core" (`WORLD.expand` = 900 is where the core starts, `coreX()` converts old positions),
+  so spawns, towers, bridges, the bay and the ravines sit exactly where they were relative to each
+  other. The 900 new units at each end are the same land carrying on, plus one extra ridge far back
+  on each side to hide behind (`BACK_RIDGE` in `shared/src/gameRules/terrain.ts`). Graveyard got two
+  more tombstones out there.
+- **Bot.** If its target is more than 3000 units away (out of reach), it drives toward it first.
+- **Sky Islands** did not grow. Its border flags are gone: the two end islands now end in a real
+  cliff edge with open sky beyond, and getting blasted off kills you like any other gap. The camera
+  only roams over the islands (`playSpan()` in `mapLayout.ts`).
+- **Tank models** (`client/src/entities/TankModel.ts`, `tankKits.ts`): proper tread outline with a
+  raised idler and toothed sprocket, track links, fenders, panelled skirts, gun mantlet, tapered
+  barrel with bore evacuator and a two-baffle muzzle brake, turret bustle, hatches, roof machine gun,
+  baked shading. Heavy gets reactive-armour bricks, Rocket a missile pod on both sides. Still a few
+  merged meshes per tank, so phones draw them as cheaply as before.
+- **Phone HUD** restyled (same layout): smoked-glass discs and capsules, glowing Fire button with
+  a reticle, drive pad in one capsule. CSS at the end of `client/src/styles/match.css`.
+- **Match menu** on phones: dialogs scroll when taller than the screen, and Leave match is the first
+  button in the menu.
+- Server and client must both be redeployed (the world size changed).

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Match, type MatchPlayer } from './Match';
 import { BotBrain } from './bot';
-import { MAPS, MATCH, SHELL } from '../constants';
+import { MAPS, MATCH, SHELL, WORLD, coreX } from '../constants';
 import { launch, mapGravity, muzzlePoint, simulateShell } from '../gameRules/ballistics';
 import { syncCraters } from '../gameRules/craters';
 import { applySettingsPatch, defaultSettings } from '../gameRules/lobby';
@@ -138,7 +138,7 @@ describe('Sky Islands', () => {
     const before = m.init.terrain.filter(isVoid).length;
     for (let k = 0; k < 8; k += 1) {
       if (m.phase === 'over') break;
-      if (m.current === 'a') shootAt(m, 600);
+      if (m.current === 'a') shootAt(m, coreX(600));
       else m.endTurn(m.current!);
     }
     expect(m.init.terrain.filter(isVoid).length).toBeGreaterThan(before);
@@ -225,5 +225,59 @@ describe('Volcano', () => {
       settle(m);
     }
     expect(MATCH.maxFuel).toBeGreaterThan(0);
+  });
+});
+
+describe('v1.3 bigger maps', () => {
+  it('every map but Sky Islands is 50% wider, with the new ground behind the spawns', () => {
+    expect(WORLD.width).toBe(WORLD.coreWidth * 1.5);
+    for (const id of Object.keys(MAPS) as MapId[]) {
+      const m = new Match([P('a'), P('b')], cfg(id));
+      const xs = m.peek().tanks.map((t) => t.x).sort((p, q) => p - q);
+      // Spawns sit on the old core, so the fight starts as far apart as before.
+      expect(xs[0]!).toBeGreaterThan(WORLD.expand);
+      expect(xs[1]!).toBeLessThan(WORLD.expand + WORLD.coreWidth);
+      const t = m.init.terrain;
+      expect(t).toHaveLength(WORLD.width + 1);
+      if (id === 'islands') {
+        // Open sky past the end islands: no more border flags, the map simply ends.
+        expect(isVoid(t[100]!)).toBe(true);
+        expect(isVoid(t[WORLD.width - 100]!)).toBe(true);
+        expect(isVoid(t[coreX(-200)]!)).toBe(false);
+        expect(isVoid(t[coreX(WORLD.coreWidth + 200)]!)).toBe(false);
+      } else {
+        // Solid, drivable ground all the way back to both new edges.
+        for (const x of [60, 300, 600, WORLD.width - 600, WORLD.width - 300, WORLD.width - 60]) {
+          expect(isVoid(t[x]!)).toBe(false);
+          expect(t[x]!).toBeLessThan(WORLD.height - 100);
+        }
+      }
+    }
+  });
+
+  it('the bot drives in on an enemy hiding at the far back of the map', () => {
+    const m = new Match([P('a'), P('b', true)], cfg('desert'));
+    const b0 = tank(m, 'b');
+    const far = tank(m, 'a').x < b0.x ? 60 : WORLD.width - 60;
+    // The player retreats to the very back over a few turns while the bot just passes.
+    for (let turn = 0; turn < 16 && Math.abs(tank(m, 'a').x - far) > 40; turn += 1) {
+      if (m.current === 'a') {
+        m.setMove('a', far > tank(m, 'a').x ? 1 : -1);
+        for (let i = 0; i < 30 * 5; i += 1) m.tick(1 / 30);
+        m.setMove('a', 0);
+      }
+      m.endTurn(m.current!);
+      settle(m);
+    }
+    if (m.current !== 'b') { m.endTurn(m.current!); settle(m); }
+    const gapBefore = Math.abs(tank(m, 'b').x - tank(m, 'a').x);
+    expect(gapBefore).toBeGreaterThan(3000);
+    const brain = new BotBrain(seeded(7));
+    const turn = m.peek().turn;
+    for (let i = 0; i < 30 * 20 && m.peek().turn === turn; i += 1) {
+      brain.update(m, 'b', 1 / 30);
+      m.tick(1 / 30);
+    }
+    expect(Math.abs(tank(m, 'b').x - tank(m, 'a').x)).toBeLessThan(gapBefore - 100);
   });
 });

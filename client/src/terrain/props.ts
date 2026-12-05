@@ -314,7 +314,8 @@ export function makeProps(ground: Ground, art: MapArt, quality: Quality): THREE.
     mesh.receiveShadow = quality.shadows;
     group.add(mesh);
   }
-  group.add(makeBoundary(ground));
+  // Sky Islands has no border flags (v1.3): the island ends are the edge, and past them you fall.
+  if (!ground.islands) group.add(makeBoundary(ground));
   return group;
 }
 

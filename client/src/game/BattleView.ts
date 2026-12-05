@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, mapGravity, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, mapGravity, playSpan, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
 import * as sfx from '../audio/sfx';
 import { music } from '../audio/music';
 import { AimOverlay } from '../entities/AimOverlay';
@@ -142,6 +142,8 @@ export class BattleView {
     this.labels = new Labels(host);
     this.rig = new CameraRig(this.stage.camera, 1, 1);
     this.rig.shift = opts.showcase?.shift ?? 0;
+    const [spanLo, spanHi] = playSpan(this.match.mapId);
+    this.rig.setSpan(spanLo, spanHi);
     this.input = this.showcase ? null : new BattleInput(this.stage.canvas, (f) => this.rig.zoomBy(f), () => this.selfFacing(), (x, y) => this.onTap(x, y));
 
     this.observer = new ResizeObserver(() => (this.resizePending = true));
@@ -150,7 +152,7 @@ export class BattleView {
     this.rig.zoom = this.rig.zoomTarget = this.rig.defaultZoom() * (this.showcase ? 0.85 : 1);
     const state = this.store.getState();
     const cur = state?.tanks.find((t) => t.id === state.currentId);
-    this.rig.snap(cur?.x ?? 1800, cur?.y ?? 560);
+    this.rig.snap(cur?.x ?? WORLD.width / 2, cur?.y ?? 560);
     if (!this.showcase) matchStore.onCamera((cmd) => this.onCamera(cmd));
   }
 

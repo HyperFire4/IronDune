@@ -5,9 +5,10 @@ interface Props {
   title: string;
   onClose?: () => void;
   children: ReactNode;
+  className?: string;
 }
 
-export function Dialog({ title, onClose, children }: Props) {
+export function Dialog({ title, onClose, children, className }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -25,7 +26,7 @@ export function Dialog({ title, onClose, children }: Props) {
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="plate dialog" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div className={className ? `plate dialog ${className}` : 'plate dialog'} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         {onClose && (
           <Button variant="ghost" small className="dialog__close" onClick={onClose} aria-label="Close">
             Close

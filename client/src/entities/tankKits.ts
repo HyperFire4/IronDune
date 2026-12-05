@@ -35,10 +35,20 @@ export function addKit(d: TankDesign, k: KitTarget): void {
   const py = -TANK.pivotY;
   switch (d.kit) {
     case 'heavy': {
-      // Thick front glacis slab, spaced armour on the turret sides and smoke launchers.
+      // Thick front glacis slab, reactive-armour bricks on the turret and nose, smoke launchers.
       k.hullPaint.push(part(box(6, 16, H.width + 2), k.paintDark, { x: H.length / 2 - 6, y: H.bottom + 11, rz: -0.6 }));
+      for (let i = 0; i < 4; i += 1) {
+        k.hullPaint.push(part(box(3, 6, H.width / 4 - 1), k.paintLight, { x: H.length / 2 - 3.5, y: H.bottom + 14, z: -H.width * 0.375 + i * (H.width / 4), rz: -0.6 }));
+      }
       for (const side of [-1, 1]) {
-        k.turretPaint.push(part(box(T.length * 0.8, T.height * 0.8, 2.4), k.paintLight, { x: T.x - 2, y: k.turretBase + T.height * 0.5, z: side * (T.width / 2 + 2) }));
+        k.turretPaint.push(part(box(T.length * 0.8, T.height * 0.8, 1.6), k.paintDark, { x: T.x - 2, y: k.turretBase + T.height * 0.5, z: side * (T.width / 2 + 1.4) }));
+        for (let r = 0; r < 2; r += 1) {
+          for (let c = 0; c < 4; c += 1) {
+            k.turretPaint.push(part(box(T.length * 0.18, T.height * 0.34, 2), k.paintLight, {
+              x: T.x - 2 - T.length * 0.3 + c * T.length * 0.2, y: k.turretBase + T.height * (0.3 + r * 0.4), z: side * (T.width / 2 + 2.6),
+            }));
+          }
+        }
         for (let i = 0; i < 3; i += 1) {
           k.turretMetal.push(part(cyl(1.3, 1.3, 5, 8), DARK, { x: T.x + T.length / 2 - 8 - i * 3, y: top - 2, z: side * (T.width / 2 - 1), rz: 0.9, rx: side * 0.4 }));
         }
@@ -88,11 +98,15 @@ export function addKit(d: TankDesign, k: KitTarget): void {
       // A four-tube missile pod on the turret side and launch rails on the back deck.
       const podX = T.x - 2;
       const podY = k.turretBase + T.height * 0.55;
-      const podZ = -(T.width / 2 + 6);
-      k.turretPaint.push(part(box(20, 12, 10), k.paintDark, { x: podX, y: podY, z: podZ }));
-      for (const [dy, dz] of [[-2.8, -2.4], [2.8, -2.4], [-2.8, 2.4], [2.8, 2.4]] as const) {
-        k.turretMetal.push(part(cyl(2, 2, 2, 8), DARK, { x: podX + 10.5, y: podY + dy, z: podZ + dz, rz: Math.PI / 2 }));
-        k.turretMetal.push(part(new THREE.ConeGeometry(1.7, 3.5, 8), '#e2483a', { x: podX + 12.5, y: podY + dy, z: podZ + dz, rz: -Math.PI / 2 }));
+      // A four-tube pod on each side of the turret, so it shows whichever way the tank faces.
+      for (const podZ of [-(T.width / 2 + 6), T.width / 2 + 6]) {
+        k.turretPaint.push(part(box(20, 12, 10), k.paintDark, { x: podX, y: podY, z: podZ }));
+        k.turretPaint.push(part(box(20.4, 1.4, 10.4), '#e8b52b', { x: podX, y: podY + 3, z: podZ }));
+        k.turretMetal.push(part(box(6, 3, 3), DARK, { x: podX - 4, y: podY - 5, z: podZ - Math.sign(podZ) * 4 }));
+        for (const [dy, dz] of [[-2.8, -2.4], [2.8, -2.4], [-2.8, 2.4], [2.8, 2.4]] as const) {
+          k.turretMetal.push(part(cyl(2, 2, 2, 8), DARK, { x: podX + 10.5, y: podY + dy, z: podZ + dz, rz: Math.PI / 2 }));
+          k.turretMetal.push(part(new THREE.ConeGeometry(1.7, 3.5, 8), '#e2483a', { x: podX + 12.5, y: podY + dy, z: podZ + dz, rz: -Math.PI / 2 }));
+        }
       }
       for (const z of [-7, 7]) {
         k.hullMetal.push(part(box(26, 1.6, 1.6), STEEL, { x: -H.length / 2 + 16, y: H.top + 3, z, rz: 0.22 }));

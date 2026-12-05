@@ -19,6 +19,9 @@ export class CameraRig {
   zoomTarget = 1;
   /** Point on the battle plane the camera looks at (server units, y down). */
   x = WORLD.width / 2;
+  /** World x range the camera may show (plus WORLD.margin). Sky Islands is narrower than the world. */
+  private lo = 0;
+  private hi: number = WORLD.width;
   y = 560;
   /** Shows the target this fraction of half the view to the right of centre (the home screen's menu sits on the left). */
   shift = 0;
@@ -37,13 +40,19 @@ export class CameraRig {
   /** While shells fly, the camera may pull back further than the player's zoom to keep them and the ground in view. */
   autoZoom: number | null = null;
 
+  setSpan(lo: number, hi: number): void {
+    this.lo = lo;
+    this.hi = hi;
+    this.x = (lo + hi) / 2;
+  }
+
   minZoom(): number {
-    return Math.max(this.width / (WORLD.width + WORLD.margin * 2), this.height / 1300);
+    return Math.max(this.width / (this.hi - this.lo + WORLD.margin * 2), this.height / 1300);
   }
 
   /** Zoom that fits a span of world height (y units) on screen with some room. */
   fitHeight(span: number): number {
-    return Math.max(this.width / (WORLD.width + WORLD.margin * 2) * 0.8, this.height / (span * 1.35));
+    return Math.max(this.width / (this.hi - this.lo + WORLD.margin * 2) * 0.8, this.height / (span * 1.35));
   }
 
   defaultZoom(): number {
@@ -85,9 +94,9 @@ export class CameraRig {
   private clamp(): void {
     const hw = this.width / this.zoom / 2;
     const hh = this.height / this.zoom / 2;
-    const left = -WORLD.margin + hw;
-    const right = WORLD.width + WORLD.margin - hw;
-    this.x = left > right ? WORLD.width / 2 : Math.min(right, Math.max(left, this.x));
+    const left = this.lo - WORLD.margin + hw;
+    const right = this.hi + WORLD.margin - hw;
+    this.x = left > right ? (this.lo + this.hi) / 2 : Math.min(right, Math.max(left, this.x));
     // The target sits a little below the middle of the screen, as before.
     const top = WORLD_TOP + hh * 1.16;
     const bottom = WORLD_BOTTOM - hh * 0.84;

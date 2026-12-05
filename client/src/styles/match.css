@@ -411,3 +411,142 @@
 .battle[data-map='graveyard'] .battle__sky { background: linear-gradient(#070a16, #1a2140 55%, #4a5578); }
 .battle[data-map='temple'] .battle__sky { background: linear-gradient(#2a6f8f, #7cb9c8 55%, #e4efd2); }
 .battle[data-map='storm'] .battle__sky { background: linear-gradient(#1a1f2a, #3a4352 55%, #7d8896); }
+
+/* ---------- v1.3: match menu ---------- */
+/* The phone HUD makes its panels see-through; the menu must stay a solid panel you can read. */
+.hud .dialog.plate, .hud--touch .dialog.plate {
+  background:
+    repeating-linear-gradient(135deg, rgba(255,255,255,0.018) 0 2px, transparent 2px 7px),
+    var(--steel-900) !important;
+  box-shadow: inset 0 0 0 1px var(--steel-700), 0 18px 60px rgba(0,0,0,0.55) !important;
+  border-radius: 14px; clip-path: none; padding: 18px 20px;
+}
+.hud .scrim { pointer-events: auto; }
+.match-menu__actions { justify-content: flex-start; margin: 0 0 10px; }
+.dialog--match .plate__sub { margin-bottom: 12px; }
+.dialog--match .dialog__close { top: 12px; right: 14px; }
+
+/* ---------- v1.3: polished phone controls ----------
+ * Same layout as before; only the look changes. Every control is a smoked-glass disc or capsule
+ * with a soft bevel (light top edge, dark bottom edge), a thin bright rim and a drop shadow, so it
+ * reads on any map. Pressed and armed states glow in the button's own colour.
+ */
+.hud--touch {
+  --g-fill: linear-gradient(180deg, rgba(58,66,70,0.72) 0%, rgba(22,27,29,0.78) 100%);
+  --g-fill-hi: linear-gradient(180deg, rgba(74,84,88,0.82) 0%, rgba(30,36,38,0.86) 100%);
+  --g-rim: rgba(239,227,198,0.34);
+  --g-bevel: inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -2px 4px rgba(0,0,0,0.38);
+  --g-drop: 0 3px 10px rgba(0,0,0,0.38);
+  --g-shadow: var(--g-bevel), 0 0 0 1.5px var(--g-rim), var(--g-drop);
+}
+
+/* Top panels: rounded glass strips. */
+.hud--touch .hud__turn, .hud--touch .hud__vitals, .hud--touch .hud__wind {
+  background: var(--g-fill) !important;
+  box-shadow: var(--g-bevel), 0 0 0 1px rgba(239,227,198,0.18), var(--g-drop) !important;
+  border-radius: 12px;
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+}
+.hud--touch .hud__stripe { border-radius: 12px 0 0 12px; box-shadow: 0 0 10px var(--tone, var(--amber)); }
+.hud--touch .meter__track { height: 8px; background: rgba(0,0,0,0.5); box-shadow: inset 0 1px 2px rgba(0,0,0,0.6); }
+.hud--touch .meter--hp .meter__track i { background: linear-gradient(180deg, #b6d27a, #6f8f35); box-shadow: 0 0 6px rgba(160,200,90,0.55); }
+.hud--touch .meter--fuel .meter__track i { background: linear-gradient(180deg, #ffd08a, #e0862f); box-shadow: 0 0 6px rgba(240,160,70,0.55); }
+.hud--touch .meter__label { color: rgba(239,227,198,0.75); font-weight: 700; }
+
+/* Small round buttons: fullscreen, mute, menu, zoom. */
+.hud--touch .icon-btn, .hud--touch .mute, .hud--touch .zoom button {
+  background: var(--g-fill) !important;
+  box-shadow: var(--g-shadow) !important;
+  color: #f3ead2;
+}
+.hud--touch .icon-btn:active, .hud--touch .mute:active, .hud--touch .zoom button:active {
+  background: linear-gradient(180deg, #ffc27a, #e0782b) !important; color: var(--ink);
+}
+
+/* Drive pad: two discs sitting in one glass capsule. */
+.hud--touch .pad {
+  padding: 5px; gap: 6px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(30,36,38,0.55), rgba(12,15,16,0.6));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 0 0 1px rgba(239,227,198,0.2), var(--g-drop);
+}
+.hud--touch .pad__btn {
+  width: 60px; height: 60px;
+  background: radial-gradient(circle at 50% 28%, rgba(96,106,110,0.9), rgba(30,36,38,0.92) 70%) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -3px 6px rgba(0,0,0,0.45), 0 0 0 1.5px rgba(239,227,198,0.3) !important;
+  color: #f6eed8;
+}
+.hud--touch .pad__btn svg { width: 26px; height: 26px; stroke-width: 3.4; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.6)); }
+.hud--touch .pad__btn[data-held='true'], .hud--touch .pad__btn:active {
+  background: radial-gradient(circle at 50% 30%, #ffd59a, #e8792b 70%) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.45), inset 0 -3px 6px rgba(120,40,0,0.45), 0 0 0 2px rgba(255,210,150,0.8), 0 0 16px rgba(232,121,43,0.6) !important;
+  color: #2a1606;
+}
+.hud--touch .pad[data-active='false'] { opacity: 0.38; }
+
+/* Fire: a glowing orange core inside a dark ring and a bright outer rim, with a reticle. */
+.hud--touch .fire {
+  width: 78px; height: 78px;
+  background: radial-gradient(circle at 50% 32%, #ffc483 0%, #f08a36 45%, #b9501b 100%) !important;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.45), inset 0 -4px 8px rgba(110,35,0,0.5), 0 0 0 3px rgba(20,16,12,0.55), 0 0 0 5px rgba(255,196,130,0.75), 0 6px 18px rgba(232,121,43,0.45) !important;
+  color: #fff7ea; text-shadow: 0 1px 2px rgba(90,30,0,0.8);
+  font-family: var(--font-display); letter-spacing: 0.08em; text-transform: uppercase;
+  display: grid !important; place-items: center;
+}
+.hud--touch .fire > * { grid-area: 1 / 1; }
+.hud--touch .fire__reticle { width: 100%; height: 100%; padding: 3px; fill: none; stroke: rgba(255,243,225,0.4); stroke-width: 1.6; stroke-linecap: round; }
+.hud--touch .fire__label { position: relative; font-size: 19px; }
+.hud--touch .fire:active { transform: scale(0.93); filter: brightness(1.12); }
+@media (prefers-reduced-motion: no-preference) {
+  .hud--touch .fire { animation: fire-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.25) both, fire-ready-touch 2.2s ease-in-out 0.4s infinite; }
+  .hud--touch .fire__reticle { animation: reticle-spin 9s linear infinite; }
+  @keyframes fire-ready-touch { 0%, 100% { filter: none; } 50% { filter: brightness(1.12) drop-shadow(0 0 8px rgba(255,150,60,0.7)); } }
+  @keyframes reticle-spin { to { transform: rotate(360deg); } }
+}
+
+/* Ammo: a glass capsule with the icon in its own little round chip. */
+.hud--touch .ammo__btn {
+  border-radius: 999px; padding: 4px 16px 4px 5px; height: 58px;
+  background: var(--g-fill) !important;
+  box-shadow: var(--g-shadow) !important;
+}
+.hud--touch .ammo__btn .ammo-icon {
+  width: 46px; height: 46px; padding: 10px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 30%, rgba(255,214,150,0.28), rgba(0,0,0,0.35));
+  box-shadow: inset 0 0 0 1.5px rgba(255,200,130,0.45);
+}
+.hud--touch .ammo__btn[data-special='true'] { box-shadow: var(--g-bevel), 0 0 0 2px var(--amber), 0 0 12px rgba(232,121,43,0.45), var(--g-drop) !important; }
+.hud--touch .ammo__btn .ammo__name { font-size: 13px; letter-spacing: 0.02em; }
+.hud--touch .ammo__tray { border-radius: 14px; box-shadow: var(--g-shadow) !important; }
+.hud--touch .ammo__chip { border-radius: 10px; }
+
+/* Abilities: blue-rimmed discs with a count badge. */
+.hud--touch .ab__btn {
+  background: radial-gradient(circle at 50% 30%, rgba(70,110,130,0.75), rgba(16,30,38,0.85) 72%) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), inset 0 -3px 6px rgba(0,0,0,0.4), 0 0 0 2px rgba(111,211,255,0.6), var(--g-drop) !important;
+  color: #e6f7ff;
+}
+.hud--touch .ab__btn[data-active='true'] {
+  background: radial-gradient(circle at 50% 30%, #9be3ff, #2f8fb8 72%) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 0 0 2px #bdefff, 0 0 16px rgba(111,211,255,0.75) !important;
+  color: #062030;
+}
+.hud--touch .ab__btn:disabled { opacity: 0.45; }
+.hud--touch .ab__count { background: linear-gradient(180deg, #3aa0c8, #1d5f7a); box-shadow: 0 0 0 1.5px rgba(10,20,26,0.8); font-weight: 700; }
+
+/* End turn and the aim readout: matching glass capsules. */
+.hud--touch .endturn {
+  background: var(--g-fill) !important;
+  box-shadow: var(--g-shadow) !important;
+  border-radius: 999px; padding: 2px 14px !important; font-weight: 700; letter-spacing: 0.03em;
+}
+.hud--touch .readout { background: var(--g-fill) !important; box-shadow: var(--g-shadow) !important; border-radius: 12px; }
+.hud--touch .readout__bar { border-radius: 3px; }
+.hud--touch .readout__bar i { background: linear-gradient(90deg, #ffd08a, #e8792b); }
+
+@media (max-height: 360px) {
+  .hud--touch .fire { width: 66px; height: 66px; }
+  .hud--touch .fire__label { font-size: 16px; }
+  .hud--touch .pad__btn { width: 52px; height: 52px; }
+  .hud--touch .ammo__btn { height: 50px; }
+  .hud--touch .ammo__btn .ammo-icon { width: 40px; height: 40px; padding: 8px; }
+}
