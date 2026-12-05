@@ -49,6 +49,12 @@ export function sanitizeSettingsPatch(raw: unknown): SettingsPatch {
   ) {
     out.turnSeconds = r.turnSeconds;
   }
+  if (
+    typeof r.timeLimit === 'number' &&
+    (LIMITS.timeLimitOptions as readonly number[]).includes(r.timeLimit)
+  ) {
+    out.timeLimit = r.timeLimit;
+  }
   if (typeof r.wind === 'boolean') out.wind = r.wind;
   if (typeof r.classes === 'boolean') out.classes = r.classes;
   if (r.botSkill === 'easy' || r.botSkill === 'normal' || r.botSkill === 'hard') out.botSkill = r.botSkill;

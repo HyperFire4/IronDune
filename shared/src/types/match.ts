@@ -46,7 +46,8 @@ export interface MineState {
   owner: string;
 }
 
-export type MatchPhase = 'aiming' | 'flight' | 'over';
+/** 'overtime' (v1.4): the match clock ran out; nobody acts and every tank loses health. */
+export type MatchPhase = 'aiming' | 'flight' | 'overtime' | 'over';
 
 export interface ShellState {
   id: number;
@@ -152,6 +153,8 @@ export interface MatchSnapshot {
   structures: number[];
   /** Mines on the ground (Scout). */
   mines: MineState[];
+  /** v1.4: seconds left on the match clock, or null when the room has no time limit. 0 once time is up. */
+  clock?: number | null;
 }
 
 /** Sent once per match (and to late-joining spectators). Terrain is the heavy part. */

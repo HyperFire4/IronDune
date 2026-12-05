@@ -24,6 +24,12 @@ export interface RoomSettings {
   botSkill: BotSkill;
   /** Tank classes on (each player picks one in the room) or off (everyone drives the classic tank). */
   classes: boolean;
+  /**
+   * v1.4: match time limit in minutes, 0 = no limit. When it runs out, any shot in the air lands,
+   * then everyone freezes and every tank loses health at the same rate: last tank standing wins.
+   * Optional so older saved settings still load.
+   */
+  timeLimit?: number;
 }
 
 /** A settings change sent by the host. teamSizes may be partial. */

@@ -550,3 +550,35 @@
   .hud--touch .ammo__btn { height: 50px; }
   .hud--touch .ammo__btn .ammo-icon { width: 40px; height: 40px; padding: 8px; }
 }
+
+/* ---------- v1.4: match clock ---------- */
+.mclock {
+  display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+  font-family: var(--font-display); font-size: 22px; font-variant-numeric: tabular-nums; color: var(--paper);
+  background: rgba(18,21,15,0.82); box-shadow: inset 0 0 0 1px var(--steel-700);
+}
+.mclock svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.mclock[data-tone='amber'] { color: #ffcf7a; box-shadow: inset 0 0 0 1.5px rgba(255,190,100,0.7); }
+.mclock[data-tone='red'], .mclock[data-tone='up'] { color: #fff; background: rgba(170,40,30,0.85); box-shadow: inset 0 0 0 1.5px #ff8a73, 0 0 14px rgba(255,80,60,0.5); }
+@media (prefers-reduced-motion: no-preference) {
+  .mclock[data-tone='red'], .mclock[data-tone='up'] { animation: mclock-pulse 1s ease-in-out infinite; }
+  @keyframes mclock-pulse { 50% { transform: scale(1.07); } }
+}
+.hud--touch .mclock {
+  position: fixed; top: calc(max(6px, env(safe-area-inset-top)) + 50px); left: 50%; transform: translateX(-50%);
+  font-size: 18px; padding: 3px 10px; background: var(--g-fill); box-shadow: var(--g-shadow);
+}
+.hud--touch .mclock[data-tone='red'], .hud--touch .mclock[data-tone='up'] { background: rgba(170,40,30,0.85); animation: none; }
+.hud--touch .hud__status { top: calc(max(6px, env(safe-area-inset-top)) + 84px); }
+
+/* The last ten seconds: a big number in the middle of the screen, one per beep. */
+.clock-count {
+  position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); pointer-events: none;
+  font-family: var(--font-display); font-size: clamp(64px, 14vh, 140px); line-height: 1; color: #fff;
+  text-shadow: 0 0 24px rgba(255,80,60,0.85), 4px 4px 0 rgba(0,0,0,0.45);
+  animation: clock-count 0.9s ease-out forwards;
+}
+@keyframes clock-count { 0% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); } 20% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0.4; transform: translate(-50%, -50%) scale(0.92); } }
+.banner--clock { --tone: #ff5a3a; top: 18%; animation: banner 2.6s ease-out forwards; gap: 6px; }
+.banner--clock span { color: #ffe1d8; }
+.banner--clock small { font-size: clamp(15px, 2vw, 20px); color: #ffe1d8; background: rgba(18,21,15,0.82); padding: 4px 14px; }

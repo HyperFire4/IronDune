@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { AIM, AMMO, MAPS, PLAYER_COLORS, TANK_CLASSES, TEAM_LABEL, type TankState } from '@irondune/shared';
+import { useEffect, useRef, useState } from 'react';
+import { AIM, AMMO, MAPS, OVERTIME, PLAYER_COLORS, TANK_CLASSES, TEAM_LABEL, type MatchPhase, type TankState } from '@irondune/shared';
+import * as sfx from '../audio/sfx';
 import { AbilityBar } from './AbilityBar';
 import { aimControl, useAimDraft } from '../network/aimControl';
 import { matchStore, useMatchState } from '../network/matchStore';
@@ -73,6 +74,51 @@ function AimReadout() {
   );
 }
 
+/** v1.4 match clock, m:ss. Turns amber in the last minute, red and pulsing in the last 30 seconds. */
+function MatchClock({ clock, phase }: { clock: number; phase: MatchPhase }) {
+  const sec = Math.ceil(clock);
+  const up = sec <= 0;
+  const tone = up ? 'up' : sec <= 30 ? 'red' : sec <= 60 ? 'amber' : 'calm';
+  const text = up ? (phase === 'over' ? 'Time up' : 'Overtime') : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  return (
+    <div className="mclock" data-tone={tone} role="timer" aria-label={up ? 'Match time is up' : `${sec} seconds of match time left`}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 13V9M9.5 2.5h5M12 2.5V5" /></svg>
+      <span>{text}</span>
+    </div>
+  );
+}
+
+/**
+ * Warnings as the match clock runs down: a banner and chime at 1 minute and 30 seconds, a beep and
+ * a big number for each of the last 10 seconds, then the time-up alarm. Returns what to show.
+ */
+function useClockCues(clock: number | null | undefined, phase: MatchPhase | undefined): { warn: string | null; count: number | null } {
+  const sec = clock === null || clock === undefined ? null : Math.ceil(clock);
+  const prev = useRef<number | null>(null);
+  const [warn, setWarn] = useState<string | null>(null);
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = sec;
+    if (before === null || sec === null || sec === before || phase === 'over') return;
+    let say: string | null = null;
+    for (const w of OVERTIME.warnings) {
+      if (before > w && sec <= w) say = w >= 60 ? `${w / 60} minute left` : `${w} seconds left`;
+    }
+    if (say) sfx.clockWarning();
+    if (sec > 0 && sec <= OVERTIME.countdown) sfx.clockBeep(sec);
+    if (before > 0 && sec === 0) {
+      sfx.timeUp();
+      say = "Time's up!";
+    }
+    if (!say) return;
+    setWarn(say);
+    const id = setTimeout(() => setWarn(null), 2600);
+    return () => clearTimeout(id);
+  }, [sec, phase]);
+  const count = sec !== null && sec > 0 && sec <= OVERTIME.countdown && phase !== 'over' ? sec : null;
+  return { warn, count };
+}
+
 function HoldButton({ label, move, children }: { label: string; move: -1 | 1; children: React.ReactNode }) {
   const [held, setHeld] = useState(false);
   const stop = () => {
@@ -108,6 +154,7 @@ export function Hud() {
   const [banner, setBanner] = useState<number | null>(null);
   const turn = state?.turn ?? 0;
   const fullscreen = useFullscreen(); // every hook before the early return below
+  const cues = useClockCues(state?.clock, state?.phase);
 
   useEffect(() => {
     if (!turn) return;
@@ -128,10 +175,11 @@ export function Hud() {
   const color = (t?: TankState) => (t ? PLAYER_COLORS[t.colorIndex % PLAYER_COLORS.length] : undefined);
   const storm = room.settings.mapId === 'storm';
   const hazardWord = storm ? 'Lightning!' : 'Eruption!';
-  const turnText = state.phase === 'over' ? 'Match over' : state.eruption ? hazardWord : !current ? 'No one left to play' : myTurn ? (mine?.bonus ? 'Bonus shot!' : mine?.retreat ? 'Hit and run!' : 'Your turn') : `${current.name}'s turn`;
+  const overtime = state.phase === 'overtime';
+  const turnText = state.phase === 'over' ? 'Match over' : overtime ? "Time's up!" : state.eruption ? hazardWord : !current ? 'No one left to play' : myTurn ? (mine?.bonus ? 'Bonus shot!' : mine?.retreat ? 'Hit and run!' : 'Your turn') : `${current.name}'s turn`;
   const flying = state.shells[0];
   const steering = !!playerId && state.shells.some((s) => s.owner === playerId && s.steer);
-  const sub = state.eruption
+  const sub = overtime ? 'Last tank standing wins' : state.eruption
     ? storm ? 'The storm strikes' : 'Lava bombs incoming'
     : current?.bonus && state.phase === 'aiming' ? 'Double shot: fire again'
     : current?.retreat && state.phase === 'aiming' ? (myTurn ? 'Drive to safety, or drop a mine' : 'Running for cover')
@@ -169,6 +217,7 @@ export function Hud() {
       </div>
 
       <div className="hud__tr">
+        {state.clock !== null && state.clock !== undefined && <MatchClock clock={state.clock} phase={state.phase} />}
         <div className="plate hud__wind"><WindGauge wind={state.wind} /></div>
         {touch && fullscreen.supported && (
           <button type="button" className="icon-btn" aria-label={fullscreen.active ? 'Exit fullscreen' : 'Fullscreen'} onClick={(e) => { e.currentTarget.blur(); fullscreen.toggle(); }}>
@@ -242,6 +291,13 @@ export function Hud() {
 
       {mapInfo.tip && turn <= 2 && state.phase !== 'over' && (
         <p className="map-tip" role="status"><b>{mapInfo.name}</b>{mapInfo.tip}</p>
+      )}
+      {cues.count !== null && <div className="clock-count" key={cues.count} aria-hidden="true">{cues.count}</div>}
+      {cues.warn && (
+        <div className="banner banner--clock" key={cues.warn} aria-hidden="true">
+          <span>{cues.warn}</span>
+          {cues.warn === "Time's up!" && <small>Every tank is losing health. Last one standing wins.</small>}
+        </div>
       )}
       {state.eruption && <div className={storm ? 'banner banner--hazard banner--storm' : 'banner banner--hazard'} aria-hidden="true"><span>{hazardWord}</span></div>}
       {banner !== null && current && (

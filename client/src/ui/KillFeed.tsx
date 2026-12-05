@@ -34,6 +34,11 @@ export function KillFeed() {
       const hazard = b.owner === HAZARD_OWNER;
       const color = hazard ? '#ff7a2a' : PLAYER_COLORS[(shooter?.colorIndex ?? 0) % PLAYER_COLORS.length]!;
       for (const h of b.hits) {
+        // Overtime drains everyone every second: only the knock-outs are worth a line.
+        if (b.ammo === 'overtime') {
+          if (h.killed) fresh.push({ key: b.id * 100 + fresh.length, text: `${names.get(h.id)?.name ?? 'Someone'} ran out of time`, color: '#b06bff', kill: true });
+          continue;
+        }
         const victim = names.get(h.id)?.name ?? 'someone';
         const who = shooter?.name ?? 'Someone';
         const self = h.id === b.owner;

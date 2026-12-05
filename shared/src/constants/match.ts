@@ -42,6 +42,18 @@ export const TANK = {
   hitCenterY: -14,
 } as const;
 
+/**
+ * v1.4 match time limit. When the clock hits zero every tank loses `drain` hit points every
+ * `every` seconds, all at once, until one tank (or one team) is left.
+ */
+export const OVERTIME = {
+  drain: 6,
+  every: 1,
+  /** The HUD warns at these many seconds left, and beeps every second from `countdown` down. */
+  warnings: [60, 30],
+  countdown: 10,
+} as const;
+
 export const AIM = {
   minAngle: 0,
   maxAngle: 180,

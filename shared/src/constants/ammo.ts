@@ -25,6 +25,8 @@ export type AmmoId =
   | 'lavabomb'
   | 'bolt'
   | 'burn'
+  // v1.4: time ran out, every tank loses health
+  | 'overtime'
   // Phase 11: the Rocket's guided missile, and tank abilities (shown as events, never fired)
   | 'missile'
   | 'wall'
@@ -188,6 +190,12 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     damage: 0, coreRadius: 0, blastRadius: 0,
     crater: { radius: 0, depth: 0 },
     look: { size: 0, tint: 0xff5a1a },
+  },
+  overtime: {
+    id: 'overtime', name: 'Time up', blurb: '', selectable: false,
+    damage: 0, coreRadius: 0, blastRadius: 0,
+    crater: { radius: 0, depth: 0 },
+    look: { size: 0, tint: 0xb06bff },
   },
   missile: {
     id: 'missile', name: 'Guided missile', blurb: '', selectable: false,

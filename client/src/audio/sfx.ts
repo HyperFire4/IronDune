@@ -366,6 +366,41 @@ export function tick(urgent: boolean): void {
   tone(o.ctx, o.node, 'square', urgent ? 1320 : 990, urgent ? 1320 : 990, o.t, 0.04, 0.2, 0.001);
 }
 
+/** v1.4 match clock: a two-note chime when 1 minute and 30 seconds are left. */
+export function clockWarning(): void {
+  const o = out({}, 1.1, 0.25);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  tone(ctx, node, 'triangle', 880, 880, t, 0.22, 0.35);
+  tone(ctx, node, 'triangle', 660, 660, t + 0.2, 0.32, 0.35);
+}
+
+/** A beep for each of the last seconds on the match clock, higher and louder at the very end. */
+export function clockBeep(sec: number): void {
+  const urgent = sec <= 3;
+  const o = out({}, urgent ? 1.2 : 0.9, 0);
+  if (!o) return;
+  const f = urgent ? 1480 : 1175;
+  tone(o.ctx, o.node, 'square', f, f, o.t, urgent ? 0.14 : 0.09, 0.22, 0.002);
+}
+
+/** Time is up: a falling alarm. */
+export function timeUp(): void {
+  const o = out({}, 1.3, 0.35);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  for (let k = 0; k < 3; k += 1) tone(ctx, node, 'sawtooth', 1100, 520, t + k * 0.32, 0.3, 0.22);
+  tone(ctx, node, 'sine', 110, 70, t, 1.1, 0.5);
+}
+
+/** Overtime: health draining away, a low buzz. */
+export function drain(): void {
+  if (!allow('drain', 300)) return;
+  const o = out({}, 0.45, 0.1);
+  if (!o) return;
+  tone(o.ctx, o.node, 'sawtooth', 160, 120, o.t, 0.25, 0.18);
+}
+
 /** Changing shell type. */
 export function select(): void {
   if (!allow('select', 40)) return;

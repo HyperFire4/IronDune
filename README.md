@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> **Version 1.3**. Maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
+> **Version 1.4**. Optional match time limit with an overtime health drain. Version 1.3: maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
 
 ## Run it
 ```bash
@@ -336,3 +336,18 @@ then ammo and Fire. The map tip sits at the bottom between the drive buttons and
 - **Match menu** on phones: dialogs scroll when taller than the screen, and Leave match is the first
   button in the menu.
 - Server and client must both be redeployed (the world size changed).
+
+
+## Version 1.4: match time limit
+
+- The host sets **Match time limit** in the room: Off (default), 3, 5, 8, 10 or 15 minutes
+  (`RoomSettings.timeLimit`, choices in `LIMITS.timeLimitOptions`).
+- The match clock counts down for everyone (`MatchSnapshot.clock`). The HUD shows it next to the
+  wind (below the health bar on phones), turns amber at 1 minute and red at 30 seconds, shows a
+  banner and chime at 1 minute and 30 seconds, and beeps a big countdown for the last 10 seconds.
+- When it hits zero, a turn being aimed stops at once; a shot already in the air lands first. Then
+  the match enters **overtime** (`phase: 'overtime'`): nobody can drive, fire or use abilities,
+  shields drop, and every tank loses `OVERTIME.drain` (6) health every second, all at the same
+  moment. The last tank (or team) standing wins; tanks that go out together make a draw.
+- All numbers are in `OVERTIME` in `shared/src/constants/match.ts`. Tests: `shared/src/match/Overtime.test.ts`.
+- Server and client must both be redeployed (new setting and snapshot field).

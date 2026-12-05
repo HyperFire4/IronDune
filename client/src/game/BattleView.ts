@@ -506,6 +506,27 @@ export class BattleView {
         this.playAbility(b);
         continue;
       }
+      if (b.ammo === 'overtime') {
+        // v1.4: time is up and every tank loses health together.
+        if (this.sound) sfx.drain();
+        for (const h of b.hits) {
+          const v = this.views.get(h.id);
+          if (!v) continue;
+          v.hit(h.damage);
+          this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, '#c99bff', 22);
+          if (h.killed) {
+            this.effects.explosion(v.x, v.y - 14, 60, true, 0, 'standard');
+            v.blowTurret();
+            this.effects.cookOff(v.x, v.y - 24);
+            this.labels.popup(v.x, -v.y + 118, 'OUT OF TIME', '#efe3c6', 18);
+            if (this.sound) sfx.tankDestroyed(this.at(v.x, v.y));
+            this.focus = { x: v.x, y: v.y, until: this.clock + 1.8 };
+            if (!this.calm) this.rig.shake(0.4);
+          }
+          if (h.id === selfId && !this.calm) this.labels.hurt();
+        }
+        continue;
+      }
       if (b.ammo === 'burn') {
         this.effects.burn(b.x, b.y);
         if (this.sound) sfx.sizzle(this.at(b.x, b.y));
@@ -633,6 +654,13 @@ export class BattleView {
     if (state.result) {
       const w = this.winners.length ? this.views.get(this.winners[0]!) : undefined;
       if (w) return { x: w.x, y: w.y, speed: 2.4 };
+    }
+    if (state.phase === 'overtime') {
+      // Time is up: watch your own tank while it lasts, otherwise whoever is closest to going out.
+      const self = state.tanks.find((t) => t.id === this.store.getSelf() && t.alive);
+      const pick = self ?? state.tanks.filter((t) => t.alive).sort((a, b) => a.hp - b.hp)[0];
+      const v = pick ? this.views.get(pick.id) : undefined;
+      if (v) return { x: v.x, y: v.y, speed: 2.4 };
     }
     const cur = state.currentId ? this.views.get(state.currentId) : undefined;
     return cur ? { x: cur.x, y: cur.y, speed: 3.2 } : null;

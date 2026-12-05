@@ -15,6 +15,8 @@ export const LIMITS = {
   maxTeamSize: 4,
   maxSpectators: 8,
   turnSecondsOptions: [0, 20, 30, 45, 60],
+  /** Match time limit choices, in minutes (0 = off). */
+  timeLimitOptions: [0, 3, 5, 8, 10, 15],
 } as const;
 
 /** Dropped connections (phone went to sleep, Wi-Fi blip, server hiccup) get their seat held for a while. */
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   wind: true,
   botSkill: 'normal',
   classes: true,
+  timeLimit: 0,
 };
 
 export const BOT_NAMES = [

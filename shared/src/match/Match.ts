@@ -1,5 +1,5 @@
 import {
-  ABILITIES, ABILITY, AIM, AIRSTRIKE, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, SHELL,
+  ABILITIES, ABILITY, AIM, AIRSTRIKE, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
   TANK_CLASSES, WORLD, classOf, isPlayerAmmo,
   type AbilityId, type AmmoId, type AmmoSpec, type MapRules, type TankClassId,
 } from '../constants';
@@ -43,7 +43,7 @@ interface KeptBlast extends BlastEvent {
   age: number;
 }
 
-type Stage = 'aiming' | 'flight' | 'settle' | 'over';
+type Stage = 'aiming' | 'flight' | 'settle' | 'overtime' | 'over';
 
 /** Every match gets its own number, whatever the random source is doing. */
 let nextMatchId = Date.now() % 1_000_000_000;
@@ -90,6 +90,10 @@ export class Match {
   /** Scout mines on the ground. */
   private mines: MineState[] = [];
   private nextMineId = 1;
+  /** v1.4 match clock: seconds left, or null with no time limit. */
+  private clock: number | null = null;
+  /** Overtime: seconds until the next round of health loss. */
+  private drainIn = 0;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -153,6 +157,8 @@ export class Match {
       });
     });
     this.queue = new TurnQueue(players.map((p) => ({ id: p.id, team: p.team })), settings.mode);
+    const minutes = settings.timeLimit ?? 0;
+    this.clock = minutes > 0 ? minutes * 60 : null;
     this.beginTurn();
   }
 
@@ -161,7 +167,7 @@ export class Match {
   }
 
   get phase(): MatchPhase {
-    return this.stage === 'aiming' ? 'aiming' : this.stage === 'over' ? 'over' : 'flight';
+    return this.stage === 'aiming' ? 'aiming' : this.stage === 'over' ? 'over' : this.stage === 'overtime' ? 'overtime' : 'flight';
   }
 
   /** The current player's held direction. Ignored from anyone else, and once a shot is away. */
@@ -323,6 +329,17 @@ export class Match {
   tick(dt: number): boolean {
     if (this.stage !== 'over') this.elapsed += dt;
     let changed = this.ageBlasts(dt);
+    if (this.clock !== null && this.clock > 0 && this.stage !== 'over') {
+      const before = Math.ceil(this.clock);
+      this.clock = Math.max(0, this.clock - dt);
+      if (Math.ceil(this.clock) !== before) changed = true;
+      // Time is up. A turn being aimed stops at once; a shot in the air lands first (see settle).
+      if (this.clock === 0 && this.stage === 'aiming') {
+        this.startOvertime();
+        return true;
+      }
+    }
+    if (this.stage === 'overtime') return this.tickOvertime(dt) || changed;
     if (this.stage === 'aiming') return this.tickAiming(dt) || changed;
     if (this.stage === 'flight') {
       this.stepAcc += dt;
@@ -343,7 +360,9 @@ export class Match {
         }
         // Knockback or a crater may have rolled a tank onto a mine.
         this.checkMines();
-        if (!this.checkOver()) {
+        const over = this.checkOver();
+        if (!over && this.timeUp) this.startOvertime();
+        else if (!over) {
           const bonus = this.bonusFor ? this.tanks.get(this.bonusFor) : undefined;
           this.bonusFor = null;
           const runner = this.shooter ? this.tanks.get(this.shooter) : undefined;
@@ -395,6 +414,7 @@ export class Match {
       eruption: this.erupting,
       structures: [...this.structureHp],
       mines: this.mines.map((m) => ({ ...m })),
+      clock: this.clock === null ? null : Math.round(this.clock * 10) / 10,
       result: this.result,
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
@@ -747,8 +767,51 @@ export class Match {
     return true;
   }
 
+  private get timeUp(): boolean {
+    return this.clock === 0;
+  }
+
+  /**
+   * v1.4: the match clock ran out. Nobody's turn any more: everyone freezes, shields drop, and
+   * from here every tank loses the same health at the same moments until one side is left.
+   */
+  private startOvertime(): void {
+    this.stage = 'overtime';
+    this.currentId = null;
+    this.timeLeft = null;
+    this.shells = [];
+    this.bonusFor = null;
+    this.drainIn = OVERTIME.every;
+    for (const t of this.tanks.values()) {
+      t.move = 0;
+      t.moving = false;
+      t.shield = false;
+      t.armed = null;
+      t.bonus = false;
+      t.retreat = false;
+    }
+  }
+
+  private tickOvertime(dt: number): boolean {
+    this.drainIn -= dt;
+    if (this.drainIn > 0) return false;
+    this.drainIn += OVERTIME.every;
+    const hits: BlastHit[] = [];
+    for (const t of this.tanks.values()) if (t.alive) this.hurt(t, OVERTIME.drain, HAZARD_OWNER, hits);
+    if (hits.length) {
+      this.blasts.push({ id: this.nextBlastId++, x: 0, y: 0, radius: 0, owner: HAZARD_OWNER, ammo: 'overtime', hits, crater: null, age: 0 });
+    }
+    // Tanks that went down together leave nobody: a draw (checkOver gives no winner).
+    this.checkOver();
+    return true;
+  }
+
   /** A turn is over: the volcano may erupt, otherwise the next player goes. */
   private advance(): void {
+    if (this.timeUp) {
+      this.startOvertime();
+      return;
+    }
     const lava = this.rules.lava;
     if (lava && this.turnsSinceEruption >= lava.every) {
       this.erupt();

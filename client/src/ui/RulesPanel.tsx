@@ -73,6 +73,15 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
       </div>
 
       <div className="rule">
+        <span className="rule__label">Match time limit</span>
+        <Segmented label="Match time limit" value={s.timeLimit ?? 0} disabled={off} onChange={(timeLimit) => set({ timeLimit })}
+          options={LIMITS.timeLimitOptions.map((n) => ({ value: n, label: n === 0 ? 'Off' : `${n} min` }))} />
+        {(s.timeLimit ?? 0) > 0 && (
+          <p className="hint" style={{ marginTop: 6 }}>When time runs out, every tank loses health at the same speed. Last one standing wins.</p>
+        )}
+      </div>
+
+      <div className="rule">
         <span className="rule__label">Bot skill</span>
         <Segmented label="Bot skill" value={s.botSkill ?? 'normal'} disabled={off} onChange={(botSkill) => set({ botSkill })}
           options={[{ value: 'easy', label: 'Easy' }, { value: 'normal', label: 'Normal' }, { value: 'hard', label: 'Hard' }]} />
