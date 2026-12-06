@@ -4,6 +4,8 @@ import { useMatchInit, useMatchState } from '../network/matchStore';
 import { recordMatch, useCareer } from '../state/career';
 import { useSession } from '../state/session';
 import { Button } from './Button';
+import { rankFor } from '../state/rank';
+import { RankInsignia } from './RankInsignia';
 
 /** Time the victory banner holds the screen before the full results appear. */
 const BANNER_MS = 2400;
@@ -104,7 +106,8 @@ export function Results() {
   if (stage === 'banner') {
     return (
       <div className="victory" data-tone={tone} role="status">
-        <p className="victory__title">{title}</p>
+        <div className="victory__band" aria-hidden="true" />
+        <p className="victory__title"><span>{title}</span></p>
         <p className="victory__sub">{sub}</p>
       </div>
     );
@@ -119,21 +122,30 @@ export function Results() {
   }
 
   const rows = buildRows(state, result);
+  const mine = state.tanks.some((t) => t.id === playerId);
+  const myStats = result.stats.find((x) => x.id === playerId);
+  const rank = rankFor(career);
   const teamMode = rows.some((r) => r.tank.team !== null);
   const isHost = room.hostId === playerId;
 
   return (
     <div className="scrim" role="dialog" aria-modal="true" aria-label={title}>
       <div className="plate results" data-tone={tone}>
+        <div className="results__hazard" aria-hidden="true" />
         <header className="results__head">
-          <h2 className="results__title">{title}</h2>
+          <span className="stamp">After-action report · {result.turns} {result.turns === 1 ? 'turn' : 'turns'} · {clock(result.seconds)}</span>
+          <h2 className="results__title"><span>{title}</span></h2>
           <p className="results__sub">{sub}</p>
-          <p className="results__meta">{result.turns} turns · {clock(result.seconds)}</p>
-          {career.matches > 0 && state.tanks.some((t) => t.id === playerId) && (
-            <p className="results__meta">
-              Your record: {career.wins} {career.wins === 1 ? 'win' : 'wins'} in {career.matches} {career.matches === 1 ? 'match' : 'matches'}
-              {career.streak > 1 ? ` · ${career.streak} wins in a row` : ''}
-            </p>
+          {career.matches > 0 && mine && (
+            <div className="results__rank">
+              <RankInsignia level={rank.level} />
+              <p>
+                <b>{rank.name}</b>
+                {myStats && <> · +{1 + (won ? 3 : 0) + myStats.kills} merit</>}
+                {' '}· {career.wins} {career.wins === 1 ? 'win' : 'wins'} in {career.matches} {career.matches === 1 ? 'match' : 'matches'}
+                {career.streak > 1 ? ` · ${career.streak} wins in a row` : ''}
+              </p>
+            </div>
           )}
         </header>
 

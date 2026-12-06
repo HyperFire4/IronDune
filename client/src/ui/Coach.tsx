@@ -69,7 +69,7 @@ export function Coach({ state, selfId, active }: { state: MatchSnapshot; selfId:
   const n = step === 'aim' ? 1 : step === 'fire' ? 2 : 3;
   return (
     <aside className="coach" role="status" aria-live="polite">
-      <p className="coach__step">Tutorial {n} / 3</p>
+      <p className="coach__step"><span>Tutorial</span><span className="coach__pips" aria-hidden="true">{[1, 2, 3].map((i) => <i key={i} data-on={i <= n} />)}</span><span>{n} / 3</span></p>
       {step === 'aim' && (
         <p>
           <b>Aim:</b> {touch ? 'drag your thumb' : 'drag with the mouse'} anywhere on the battlefield.

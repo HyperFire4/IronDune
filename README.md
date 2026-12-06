@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> **Version 1.4**. Optional match time limit with an overtime health drain. Version 1.3: maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
+> **Version 1.6**. A complete redesign of every screen outside the battle: new badge logo and app icons, a gritty military look (gunmetal steel, camo and stencil type), a new home screen with a dog tag, ranks and an Armory of all classes and battlefields, a briefing-room lobby, a field manual, a personnel-file service record and a stamped victory screen. The in-match HUD is unchanged. Version 1.5: Flamer and Driller classes, Arctic Base and City Rooftops, a Random map. Version 1.4: optional match time limit with an overtime health drain. Version 1.3: maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
 
 ## Run it
 ```bash
@@ -351,3 +351,33 @@ then ammo and Fire. The map tip sits at the bottom between the drive buttons and
   moment. The last tank (or team) standing wins; tanks that go out together make a draw.
 - All numbers are in `OVERTIME` in `shared/src/constants/match.ts`. Tests: `shared/src/match/Overtime.test.ts`.
 - Server and client must both be redeployed (new setting and snapshot field).
+
+
+## Version 1.6: new look for the whole site
+
+Gritty military: gunmetal steel, camo, stencil type, hazard tape. Everything outside the battle was
+redesigned; the in-match HUD (desktop and the see-through phone HUD) keeps its v1.5 look on purpose.
+
+- **Logo**: a steel shield badge with a camo rim, a tank on a dune at sunset and a star, next to a
+  scratched-steel IRONDUNE wordmark and a hazard-tape tagline. Art in `client/src/ui/emblemArt.ts`
+  (used by `Logo.tsx`); the same art made `public/favicon.svg` and the PNGs in `public/icons/`.
+- **Theme**: `client/src/styles/theme.css` (tokens, buttons, steel plates, dialogs, switches).
+  Textures are small SVGs in `client/src/styles/textures/` (camo, steel camo, desert camo, grain,
+  scratches). New display font Black Ops One (`@fontsource/black-ops-one`). `hud-legacy.css` puts the
+  old button and panel look back inside the HUD.
+- **Home screen** (`ui/MainMenu.tsx`, parts in `ui/home/`): the live 3D battle behind a gunsight
+  frame, a big Deploy button (Play vs bot), Create / Join / Watch tiles, a dog tag with your callsign,
+  rank and record, and an Armory strip with the 8 classes and a scrolling row of battlefields.
+- **Armory** (`ui/ArmoryDialog.tsx`): every class in full (stats, HP, abilities) and every
+  battlefield with its rules tip.
+- **Ranks** (`client/src/state/rank.ts`): Recruit to General from merit points (1 a match, 3 a win,
+  1 a kill), worked out from the service record on the device. For fun only.
+- **Lobby**: briefing-room header with a stamped room-code plate, numbered sections, tank cards on
+  camo, a crew manifest with tank silhouettes, a rules console with lit switches and recon-photo
+  map tiles.
+- **Dialogs**: camo header with a hazard edge. Field manual (How to play), grouped Settings,
+  personnel-file Service record, Credits.
+- **End of match**: a VICTORY / DEFEAT / DRAW stamp across hazard tape, then the after-action report
+  with your rank and merit earned. The tutorial coach got the same look.
+- Client only: just redeploy the client (the server did not change).
+

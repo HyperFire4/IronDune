@@ -8,6 +8,7 @@ import { BusyOverlay, ReconnectBanner, Toast } from './ui/Overlays';
 import { CreditsDialog, HowToDialog, SettingsDialog } from './ui/InfoDialogs';
 import { PlayDialog } from './ui/PlayDialog';
 import { RecordDialog } from './ui/RecordDialog';
+import { ArmoryDialog } from './ui/ArmoryDialog';
 import type { Panel } from './ui/panels';
 
 export default function App() {
@@ -51,6 +52,7 @@ export default function App() {
       {!room && panel?.kind === 'settings' && <SettingsDialog onClose={close} />}
       {!room && panel?.kind === 'credits' && <CreditsDialog onClose={close} />}
       {!room && panel?.kind === 'record' && <RecordDialog onClose={close} />}
+      {!room && panel?.kind === 'armory' && <ArmoryDialog tab={panel.tab} item={panel.item} onClose={close} />}
       <BusyOverlay />
       <ReconnectBanner />
       <Toast />

@@ -7,6 +7,8 @@ import { useSession } from '../state/session';
 import { Button } from './Button';
 import { Roster } from './Roster';
 import { RulesPanel } from './RulesPanel';
+import { Logo } from './Logo';
+import { SectionHead } from './SectionHead';
 
 export function Lobby() {
   const { room, playerId, kind, send, leaveRoom } = useSession();
@@ -32,15 +34,17 @@ export function Lobby() {
 
   return (
     <main className="lobby">
-      <header className="lobby__top">
-        <div className="plate codeplate">
+      <header className="lobby__bar">
+        <Logo compact />
+        <div className="lobby__heading">
+          <span className="stamp">{local ? 'Practice range' : 'Briefing room'}</span>
+          <p className="lobby__mode">{room.settings.mode === 'ffa' ? 'Free-for-all' : 'Team vs team'} · {combatants(room.players).length} of {roomCapacity(room.settings)} tanks</p>
+        </div>
+        <div className="codeplate">
           {local ? (
             <>
-              <div>
-                <p className="codeplate__label">Practice room</p>
-                <p className="codeplate__code codeplate__code--local">Offline</p>
-              </div>
-              <p className="hint" style={{ maxWidth: 280 }}>Runs in your browser. Nothing is sent anywhere, and nobody else can join.</p>
+              <p className="codeplate__code codeplate__code--local">Offline</p>
+              <p className="hint codeplate__note">Runs in your browser. Nothing is sent anywhere, and nobody else can join.</p>
             </>
           ) : (
             <>
@@ -55,8 +59,7 @@ export function Lobby() {
             </>
           )}
         </div>
-        <div className="lobby__spacer" />
-        <Button variant="ghost" onClick={leaveRoom}>Leave room</Button>
+        <Button variant="ghost" className="lobby__leave" onClick={leaveRoom}>Leave room</Button>
       </header>
 
       {me?.role === 'spectator' && (
@@ -68,14 +71,13 @@ export function Lobby() {
 
       {me?.role === 'player' && (
         <section className="plate lobby__class" aria-label="Your tank">
-          <div className="lobby__classHead">
-            <h2>Your tank</h2>
+          <SectionHead n="01" title="Your tank">
             <p className="hint">
               {room.settings.classes
                 ? `${TANK_CLASSES[me.tankClass].name}: ${TANK_CLASSES[me.tankClass].blurb}`
                 : 'Tank classes are off for this room: everyone drives the classic tank.'}
             </p>
-          </div>
+          </SectionHead>
           {room.settings.classes && (
             <ClassPicker value={me.tankClass} onChange={(tankClass) => { updateSettings({ tankClass }); send({ type: 'setClass', tankClass }); }} />
           )}
@@ -90,13 +92,13 @@ export function Lobby() {
       <footer className="lobby__foot">
         {isHost ? (
           <>
-            <Button variant="primary" disabled={!check.ok} onClick={() => { enterFullscreenOnTouch(); send({ type: 'startMatch' }); }}>Start match</Button>
+            <Button variant="primary" className="lobby__start" disabled={!check.ok} onClick={() => { enterFullscreenOnTouch(); send({ type: 'startMatch' }); }}>Start match</Button>
             <p className="lobby__why" role="status">{check.ok ? 'Everyone is ready.' : check.reason}</p>
             {!local && me?.role === 'player' && <Button variant="ghost" onClick={() => send({ type: 'setRole', role: 'spectator' })}>Just watch</Button>}
           </>
         ) : me?.role === 'player' ? (
           <>
-            <Button variant={me.ready ? 'steel' : 'primary'} onClick={() => send({ type: 'setReady', ready: !me.ready })}>
+            <Button variant={me.ready ? 'steel' : 'primary'} className="lobby__start" onClick={() => send({ type: 'setReady', ready: !me.ready })}>
               {me.ready ? 'Not ready' : "I'm ready"}
             </Button>
             <p className="lobby__why" role="status">Waiting for the host to start.</p>

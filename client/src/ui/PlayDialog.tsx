@@ -8,11 +8,11 @@ import { Dialog } from './Dialog';
 
 type Kind = 'bot' | 'create' | 'join' | 'watch';
 
-const COPY: Record<Kind, { title: string; blurb: string; action: string }> = {
-  bot: { title: 'Play vs bot', blurb: 'Runs entirely in your browser. Use it to test every update without a server or a friend.', action: 'Start practice' },
-  create: { title: 'Create room', blurb: 'You become the host and choose the rules. Friends join with the room code.', action: 'Create room' },
-  join: { title: 'Join room', blurb: 'Ask the host for the four letter code.', action: 'Join room' },
-  watch: { title: 'Watch a match', blurb: 'Enter the room code to watch without playing. You see every shot live, and you can take a seat in the lobby between matches.', action: 'Start watching' },
+const COPY: Record<Kind, { title: string; blurb: string; action: string; tag: string }> = {
+  bot: { title: 'Play vs bot', blurb: 'Runs entirely in your browser. Use it to test every update without a server or a friend.', action: 'Start practice', tag: 'Offline' },
+  create: { title: 'Create room', blurb: 'You become the host and choose the rules. Friends join with the room code.', action: 'Create room', tag: 'Host' },
+  join: { title: 'Join room', blurb: 'Ask the host for the four letter code.', action: 'Join room', tag: 'Online' },
+  watch: { title: 'Watch a match', blurb: 'Enter the room code to watch without playing. You see every shot live, and you can take a seat in the lobby between matches.', action: 'Start watching', tag: 'Spectate' },
 };
 
 export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; initialCode?: string; onClose: () => void }) {
@@ -37,7 +37,7 @@ export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; in
   };
 
   return (
-    <Dialog title={copy.title} onClose={onClose}>
+    <Dialog title={copy.title} onClose={onClose} tag={copy.tag} className="dialog--play">
       <form onSubmit={submit}>
         <p className="plate__sub">{copy.blurb}</p>
         {needsCode && (
@@ -50,7 +50,7 @@ export function PlayDialog({ kind, initialCode = '', onClose }: { kind: Kind; in
             />
           </label>
         )}
-        <label className="field">
+        <label className="field field--callsign">
           <span>Your callsign</span>
           <input
             value={callsign} maxLength={NAME_MAX_LENGTH} placeholder="Commander" autoComplete="nickname"

@@ -15,7 +15,9 @@ export function BusyOverlay() {
   return (
     <div className="scrim" role="alertdialog" aria-live="polite" aria-label={busy.label}>
       <div className="plate dialog busy">
-        <h2 className="plate__title">{busy.label}</h2>
+        <header className="dialog__head"><h2 className="plate__title">{busy.label}</h2><span className="dialog__tag">Radio link</span></header>
+        <div className="dialog__body">
+        <div className="busy__radar" aria-hidden="true" />
         <div className="busy__bar"><i /></div>
         <p className="hint">{secs}s</p>
         {secs >= 6 && (
@@ -25,6 +27,7 @@ export function BusyOverlay() {
         )}
         <div className="dialog__actions" style={{ justifyContent: 'center', marginTop: 14 }}>
           <Button variant="ghost" onClick={cancelConnect}>Cancel</Button>
+        </div>
         </div>
       </div>
     </div>

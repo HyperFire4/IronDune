@@ -3,6 +3,8 @@ import {
   type ClientMessage, type PlayerInfo, type RoomSnapshot, type TeamId,
 } from '@irondune/shared';
 import { Button } from './Button';
+import { SectionHead } from './SectionHead';
+import { TankBadge } from './TankBadge';
 
 interface Props {
   room: RoomSnapshot;
@@ -15,6 +17,7 @@ function Row({ p, room, meId, send }: { p: PlayerInfo; room: RoomSnapshot; meId:
   const iAmHost = room.hostId === meId;
   return (
     <li className="row" data-team={p.team ?? undefined} style={p.team ? { ['--team' as string]: `var(--${p.team})` } : undefined}>
+      <span className="row__tank" aria-hidden="true"><TankBadge cls={room.settings.classes !== false ? p.tankClass : 'standard'} color={p.team === 'red' ? '#c8553f' : p.team === 'blue' ? '#4c8fc8' : '#7b8746'} /></span>
       <span className="row__name">{p.name}</span>
       {p.id === meId && <span className="chip">You</span>}
       {isHost && <span className="chip chip--host">Host</span>}
@@ -46,7 +49,7 @@ function OpenSlot({ team, room, meId, send }: { team?: TeamId; room: RoomSnapsho
   const canMove = Boolean(team && me?.role === 'player' && me.team !== team);
   return (
     <li className="row row--open">
-      <span>Open slot</span>
+      <span>Open slot · awaiting crew</span>
       {canMove && <Button small variant="ghost" onClick={() => send({ type: 'setTeam', team: team! })}>Move here</Button>}
       {iAmHost && <Button small variant="ghost" onClick={() => send({ type: 'addBot', team })}>Add bot</Button>}
     </li>
@@ -61,9 +64,10 @@ export function Roster({ room, meId, send }: Props) {
 
   return (
     <section className="plate roster" aria-label="Players">
+      {room.settings.mode !== 'ffa' && <SectionHead n="02" title="Teams" />}
       {room.settings.mode === 'ffa' ? (
         <>
-          <h2>Combatants <span className="hint">{players.length} of {cap}</span></h2>
+          <SectionHead n="02" title="Combatants"><span className="shead__count">{players.length} / {cap}</span></SectionHead>
           <ul className="roster__list" style={{ padding: 0, margin: 0, listStyle: 'none' }}>
             {players.map((p) => <Row key={p.id} p={p} {...rowProps} />)}
             {Array.from({ length: Math.max(0, cap - players.length) }, (_, i) => <OpenSlot key={`o${i}`} {...rowProps} />)}

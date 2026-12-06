@@ -4,9 +4,10 @@ import {
 } from '@irondune/shared';
 import { Segmented, Stepper, Toggle } from './controls';
 import { MapPreview, RandomPreview } from './MapPreview';
+import { SectionHead } from './SectionHead';
 
 /** Maps added in the latest update get a "New" badge. */
-const NEW_MAPS: readonly string[] = ['arctic', 'rooftops'];
+export const NEW_MAPS: readonly string[] = ['arctic', 'rooftops'];
 
 interface Props {
   settings: RoomSettings;
@@ -20,8 +21,7 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
   const random = s.randomMap === true;
   return (
     <section className="plate rules" aria-label="Match rules">
-      <h2 className="plate__title" style={{ marginBottom: 0 }}>Match rules</h2>
-      {off && <p className="hint" style={{ marginTop: -10 }}>Only the host can change these.</p>}
+      <SectionHead n="03" title="Match rules">{off && <p className="hint">Only the host can change these.</p>}</SectionHead>
 
       <div className="rule">
         <span className="rule__label">Game mode</span>

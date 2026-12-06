@@ -1,3 +1,5 @@
+export type ArmoryTab = 'classes' | 'maps';
+
 export type Panel =
   | { kind: 'bot' }
   | { kind: 'create' }
@@ -7,4 +9,5 @@ export type Panel =
   | { kind: 'howto' }
   | { kind: 'credits' }
   | { kind: 'record' }
+  | { kind: 'armory'; tab?: ArmoryTab; item?: string }
   | null;

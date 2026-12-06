@@ -10,6 +10,19 @@ function Bars({ label, n }: { label: string; n: number }) {
   );
 }
 
+/** Armour, speed, range and punch as five-pip bars. */
+export function StatBars({ cls }: { cls: TankClassId }) {
+  const s = TANK_CLASSES[cls].stats;
+  return (
+    <span className="cls__stats">
+      <Bars label="Armour" n={s.armour} />
+      <Bars label="Speed" n={s.speed} />
+      <Bars label="Range" n={s.range} />
+      <Bars label="Punch" n={s.punch} />
+    </span>
+  );
+}
+
 /** Abilities of a class, as a short line: "Shield ×2". */
 export function abilityLine(cls: TankClassId): string {
   return (Object.entries(TANK_CLASSES[cls].abilities) as [AbilityId, number][])
@@ -19,7 +32,7 @@ export function abilityLine(cls: TankClassId): string {
     .join(' · ');
 }
 
-/** The six tank classes as cards. Used in the room to pick your tank before the match. */
+/** The eight tank classes as cards. Used in the room to pick your tank before the match. */
 export function ClassPicker({ value, onChange, disabled }: { value: TankClassId; onChange: (c: TankClassId) => void; disabled?: boolean }) {
   return (
     <div className="cls" role="radiogroup" aria-label="Tank class">
@@ -27,14 +40,9 @@ export function ClassPicker({ value, onChange, disabled }: { value: TankClassId;
         const c = TANK_CLASSES[id];
         return (
           <button key={id} type="button" role="radio" aria-checked={value === id} className="cls__card" disabled={disabled} onClick={() => onChange(id)} title={c.blurb}>
-            <TankBadge cls={id} color={value === id ? '#e8a02b' : '#8a9a4b'} />
+            <span className="cls__stage"><TankBadge cls={id} color={value === id ? '#e8a02b' : '#7b8746'} /></span>
             <span className="cls__name">{c.name}<small>{c.role}</small></span>
-            <span className="cls__stats">
-              <Bars label="Armour" n={c.stats.armour} />
-              <Bars label="Speed" n={c.stats.speed} />
-              <Bars label="Range" n={c.stats.range} />
-              <Bars label="Punch" n={c.stats.punch} />
-            </span>
+            <StatBars cls={id} />
             <span className="cls__ability">{abilityLine(id)}</span>
           </button>
         );
