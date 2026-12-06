@@ -9,7 +9,7 @@ interface Props {
   tag?: string;
 }
 
-/** A field case: camo header with a hazard edge, a steel body. Escape or the X closes it. */
+/** A steel case: stencilled header with a hazard edge, a steel body. Escape or the X closes it. */
 export function Dialog({ title, onClose, children, className, tag }: Props) {
   const ref = useRef<HTMLDivElement>(null);
 

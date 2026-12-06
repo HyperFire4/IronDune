@@ -32,21 +32,41 @@ export function abilityLine(cls: TankClassId): string {
     .join(' · ');
 }
 
-/** The eight tank classes as cards. Used in the room to pick your tank before the match. */
+/** Ability chips for the showcase: "Shield ×1", "Hit and run". */
+function AbilityChips({ cls }: { cls: TankClassId }) {
+  const line = abilityLine(cls);
+  if (!line) return null;
+  return <span className="hangar__chips">{line.split(' · ').map((a) => <i key={a}>{a}</i>)}</span>;
+}
+
+/**
+ * Pick your tank in the room (v1.7): a hangar showcase of the selected class with its stats,
+ * above a strip of the eight classes to choose from.
+ */
 export function ClassPicker({ value, onChange, disabled }: { value: TankClassId; onChange: (c: TankClassId) => void; disabled?: boolean }) {
+  const c = TANK_CLASSES[value];
   return (
-    <div className="cls" role="radiogroup" aria-label="Tank class">
-      {TANK_CLASS_IDS.map((id) => {
-        const c = TANK_CLASSES[id];
-        return (
-          <button key={id} type="button" role="radio" aria-checked={value === id} className="cls__card" disabled={disabled} onClick={() => onChange(id)} title={c.blurb}>
-            <span className="cls__stage"><TankBadge cls={id} color={value === id ? '#e8a02b' : '#7b8746'} /></span>
-            <span className="cls__name">{c.name}<small>{c.role}</small></span>
-            <StatBars cls={id} />
-            <span className="cls__ability">{abilityLine(id)}</span>
+    <div className="hangar">
+      <div className="hangar__show">
+        <div className="hangar__bay" aria-hidden="true">
+          <TankBadge key={value} cls={value} color="#7f8c4c" />
+        </div>
+        <div className="hangar__info">
+          <p className="hangar__role">{c.role}</p>
+          <h3 className="hangar__name">{c.name}</h3>
+          <p className="hangar__hp"><b>{c.hp}</b> health</p>
+          <StatBars cls={value} />
+          <AbilityChips cls={value} />
+        </div>
+      </div>
+      <div className="cls" role="radiogroup" aria-label="Tank class">
+        {TANK_CLASS_IDS.map((id) => (
+          <button key={id} type="button" role="radio" aria-checked={value === id} className="cls__card" disabled={disabled} onClick={() => onChange(id)} title={TANK_CLASSES[id].blurb}>
+            <span className="cls__stage"><TankBadge cls={id} color={value === id ? '#e8a02b' : '#66704a'} /></span>
+            <span className="cls__name">{TANK_CLASSES[id].name}</span>
           </button>
-        );
-      })}
+        ))}
+      </div>
     </div>
   );
 }

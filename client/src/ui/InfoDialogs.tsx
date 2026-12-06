@@ -8,7 +8,7 @@ import { Dialog } from './Dialog';
 import { coachDone, setCoachDone } from './Coach';
 import { useState, type ReactNode } from 'react';
 import { abilityLine } from './ClassPicker';
-import { Emblem } from './Logo';
+import { LogoMark } from './Logo';
 import { VERSION_LABEL } from './version';
 import { TankBadge } from './TankBadge';
 
@@ -100,7 +100,7 @@ export function CreditsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Credits" tag={VERSION_LABEL} onClose={onClose}>
       <div className="credits">
-        <Emblem className="credits__emblem" />
+        <LogoMark className="credits__emblem" />
         <div>
           <p className="credits__line"><b>Irondune</b>, a turn-based tank artillery game.</p>
           <p className="plate__sub">Design, code, art, sound and music are original to this project. Typefaces are Black Ops One, Saira Stencil One and Barlow Condensed, all under the SIL Open Font License.</p>

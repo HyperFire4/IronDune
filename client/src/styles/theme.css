@@ -1,5 +1,5 @@
 /* =====================================================================
-   Irondune v1.6 theme: gritty military. Gunmetal steel, camo, stencil.
+   Irondune theme (v1.6, cleaned up in v1.7): gunmetal steel and stencil, no camo.
    The old tokens (--steel-*, --amber, --paper ...) keep their v1.5 values
    because the in-match HUD still uses them and stays as it was.
    ===================================================================== */
@@ -49,9 +49,6 @@
   --stencil: #ece2c8;
   --muted: #9aa5a9;
 
-  --tex-camo: url('./textures/camo.svg');
-  --tex-camo-steel: url('./textures/camo-steel.svg');
-  --tex-camo-desert: url('./textures/camo-desert.svg');
   --tex-grain: url('./textures/grain.svg');
   --tex-wear: url('./textures/wear.svg');
   --tex-scratch: url('./textures/scratches.svg');
@@ -146,26 +143,20 @@ button, input, select { font: inherit; color: inherit; }
 .ibtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
 .ibtn:hover { color: var(--stencil); background: linear-gradient(180deg, #3a454b, #232b2f); }
 
-/* ---------- Steel plate panel: worn gunmetal with bolts ---------- */
+/* ---------- Steel plate panel (v1.7): clean graphite steel with orange corner marks ---------- */
 .plate {
   position: relative;
   background:
-    var(--tex-wear) 0 0 / 400px,
-    var(--tex-grain) 0 0 / 200px,
-    linear-gradient(180deg, rgba(255,255,255,0.035), transparent 40%),
-    var(--tex-camo-steel) 0 0 / 320px,
-    var(--gun-900);
+    linear-gradient(180deg, rgba(255,255,255,0.045), transparent 120px),
+    var(--steel-brushed),
+    linear-gradient(180deg, #1c2326, #14191b);
   clip-path: var(--plate-clip);
-  box-shadow: inset 0 0 0 1px #3a464c, inset 0 2px 0 rgba(255,255,255,0.06), inset 0 0 40px rgba(0,0,0,0.35);
+  box-shadow: inset 0 0 0 1px #313c41, inset 0 1px 0 rgba(255,255,255,0.08), 0 10px 30px rgba(0,0,0,0.25);
   padding: 22px 24px;
 }
-.plate::after, .plate::before {
-  content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #c3cdd1, #6b777d 55%, #2e363a 100%);
-  box-shadow: 0 1px 1px rgba(0,0,0,0.6);
-}
-.plate::before { top: 9px; right: 12px; }
-.plate::after { bottom: 9px; left: 12px; }
+.plate::before, .plate::after { content: ''; position: absolute; width: 14px; height: 14px; pointer-events: none; }
+.plate::before { top: 8px; left: 8px; border-top: 2px solid var(--signal); border-left: 2px solid var(--signal); opacity: 0.85; }
+.plate::after { bottom: 8px; right: 8px; border-bottom: 2px solid #4b575d; border-right: 2px solid #4b575d; }
 .plate__title { font-family: var(--font-head); font-weight: 400; font-size: 26px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 14px; color: var(--stencil); }
 .plate__sub { color: var(--muted); margin: -6px 0 14px; max-width: 48ch; }
 .dialog__body > .plate__sub:first-child, .dialog__body > form > .plate__sub:first-child { margin-top: 0; }
@@ -191,7 +182,7 @@ button, input, select { font: inherit; color: inherit; }
 .hint { color: var(--muted); font-size: 16px; }
 .field > .hint { font-size: 15px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--muted); }
 
-/* ---------- Dialog: a field case with a stencilled camo header ---------- */
+/* ---------- Dialog: a steel case with a stencilled header ---------- */
 .scrim {
   position: fixed; inset: 0; z-index: 40;
   display: grid; place-items: center; padding: 16px;
@@ -204,11 +195,11 @@ button, input, select { font: inherit; color: inherit; }
 }
 .dialog { width: min(480px, 100%); padding: 0 !important; animation: rise 0.18s ease-out; }
 .dialog--wide { width: min(900px, 100%); }
-.dialog::before { top: 64px; }
+.dialog::before { display: none; }
 .dialog__head {
   position: relative; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px 8px 28px;
-  background: linear-gradient(180deg, rgba(0,0,0,0.05), rgba(0,0,0,0.4)), var(--tex-camo) 0 0 / 220px;
-  box-shadow: inset 0 -2px 0 rgba(0,0,0,0.55), inset 0 -3px 0 rgba(201,185,140,0.2);
+  background: var(--steel-brushed), linear-gradient(180deg, #2e383d, #20282b);
+  box-shadow: inset 0 -1px 0 #0b0e0f, inset 0 -2px 0 rgba(232,121,43,0.55), inset 0 1px 0 rgba(255,255,255,0.1);
 }
 .dialog__head::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 12px; background: var(--hazard-stripes); }
 .dialog__head .plate__title { margin: 0; flex: 1; min-width: 0; font-size: 24px; color: var(--stencil); text-shadow: 0 2px 0 rgba(0,0,0,0.7), 0 0 14px rgba(0,0,0,0.6); }

@@ -368,10 +368,8 @@
 /* v1.6: the phone HUD makes its panels see-through; the match menu keeps the solid dialog look. */
 .hud .dialog.plate, .hud--touch .dialog.plate, .hud .results.plate, .hud--touch .results.plate {
   background:
-    var(--tex-wear) 0 0 / 400px,
-    var(--tex-grain) 0 0 / 200px,
-    var(--tex-camo-steel) 0 0 / 320px,
-    var(--gun-900) !important;
+    linear-gradient(180deg, rgba(255,255,255,0.045), transparent 120px),
+    linear-gradient(180deg, #1c2326, #14191b) !important;
   box-shadow: inset 0 0 0 1px #3a464c, 0 24px 70px rgba(0,0,0,0.6) !important;
   clip-path: var(--plate-clip);
 }
