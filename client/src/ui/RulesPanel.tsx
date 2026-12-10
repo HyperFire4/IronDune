@@ -99,7 +99,7 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
       <Toggle label="Wind" checked={s.wind} disabled={off} onChange={(wind) => set({ wind })} />
       <Toggle label="Tank classes" checked={s.classes !== false} disabled={off} onChange={(classes) => set({ classes })} />
       <p className="hint" style={{ marginTop: -6 }}>
-        {s.classes !== false ? 'Each player picks Heavy, Scout, Artillery, Sniper, Rocket, Engineer, Flamer or Driller above.' : 'Off: a regular match, everyone in the classic tank.'}
+        {s.classes !== false ? 'Each player picks Heavy, Gravity, Artillery, Sniper, Rocket, Engineer, Flamer or Driller above.' : 'Off: a regular match, everyone in the classic tank.'}
       </p>
     </section>
   );

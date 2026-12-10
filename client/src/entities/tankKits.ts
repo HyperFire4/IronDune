@@ -7,6 +7,7 @@ const STEEL = '#59636a';
 const DARK = '#2f363b';
 const HAZARD = '#e8b52b';
 const GLASS = '#7fd7ff';
+const GRAV = '#7aa2ff';
 
 /** Where kit pieces go: lists that TankModel merges into its meshes, plus the paint colours. */
 export interface KitTarget {
@@ -57,16 +58,22 @@ export function addKit(d: TankDesign, k: KitTarget): void {
       for (let i = 0; i < 7; i += 1) k.hullMetal.push(part(cyl(0.9, 0.9, H.width + 0.6, 6), STEEL, { x: -H.length / 2 + 8 + i * 9, y: H.top - 2.5, rx: Math.PI / 2 }));
       break;
     }
-    case 'scout': {
-      // Rear wing, side fins, a racing stripe and a nose light bar.
-      k.hullMetal.push(part(box(2, 8, 3), DARK, { x: -H.length / 2 + 6, y: H.top + 4, z: 8 }));
-      k.hullMetal.push(part(box(2, 8, 3), DARK, { x: -H.length / 2 + 6, y: H.top + 4, z: -8 }));
-      k.hullPaint.push(part(box(12, 2, H.width + 6), k.paintLight, { x: -H.length / 2 + 5, y: H.top + 8.5, rz: 0.12 }));
-      k.hullPaint.push(part(box(H.length * 0.7, 0.6, 5), '#f1e4c2', { x: 4, y: H.top + 0.4 }));
-      for (const side of [-1, 1]) {
-        k.hullPaint.push(part(box(14, 5, 1.4), k.paintDark, { x: 0, y: H.top - 4, z: side * (H.width / 2 + 0.8), rz: 0.25 }));
+    case 'gravity': {
+      // v1.8: field coils round the gun's root (on the turret, so they turn with it), and a glowing
+      // gravity core in a cage on the back deck.
+      for (let i = 0; i < 2; i += 1) {
+        k.turretMetal.push(part(new THREE.TorusGeometry(6.4, 1.5, 6, 14), DARK, { x: px + 1 + i * 4.5, y: py, ry: Math.PI / 2 }));
+        k.turretMetal.push(part(new THREE.TorusGeometry(6.5, 0.6, 4, 14), GRAV, { x: px + 1 + i * 4.5, y: py, ry: Math.PI / 2 }));
       }
-      k.hullMetal.push(part(box(2, 2.4, H.width - 6), '#fff2c0', { x: H.length / 2 - 4, y: H.top - 3 }));
+      const cx = -H.length / 2 + 14;
+      const cy = H.top + 9;
+      k.hullMetal.push(part(new THREE.SphereGeometry(6, 14, 10), GRAV, { x: cx, y: cy }));
+      k.hullMetal.push(part(new THREE.TorusGeometry(9, 0.8, 6, 18), '#b9ccff', { x: cx, y: cy, rx: Math.PI / 2 }));
+      for (const [dx, dz] of [[-7, -7], [7, -7], [-7, 7], [7, 7]] as const) {
+        k.hullMetal.push(part(box(1.6, 18, 1.6), STEEL, { x: cx + dx, y: H.top + 9, z: dz }));
+      }
+      k.hullMetal.push(part(box(18, 1.6, 18), DARK, { x: cx, y: H.top + 18 }));
+      k.hullMetal.push(part(box(18, 2, 18), DARK, { x: cx, y: H.top + 1 }));
       break;
     }
     case 'artillery': {

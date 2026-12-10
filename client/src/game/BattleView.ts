@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, isStanding, mapGravity, playSpan, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { ABILITY_EVENTS, AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, isStanding, mapGravity, playSpan, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
 import * as sfx from '../audio/sfx';
 import { music } from '../audio/music';
 import { AimOverlay } from '../entities/AimOverlay';
@@ -532,7 +532,7 @@ export class BattleView {
       if (b.id <= this.lastBlast) continue;
       this.lastBlast = Math.max(this.lastBlast, b.id);
       const killed = b.hits.some((h) => h.killed);
-      if (b.ammo === 'wall' || b.ammo === 'repair' || b.ammo === 'shield' || b.ammo === 'dash') {
+      if (ABILITY_EVENTS.includes(b.ammo)) {
         this.playAbility(b);
         continue;
       }
@@ -599,6 +599,7 @@ export class BattleView {
         this.labels.popup(b.x, -b.y + 50, 'INCOMING', '#ff8a73', 20);
       } else {
         this.effects.explosion(b.x, b.y, b.radius, killed, b.crater?.radius ?? 0, b.ammo);
+        if (b.force) this.effects.gravityWave(b.x, b.y, b.radius, b.force === 'pull');
         if (this.sound) sfx.explosion(b.radius / 76, this.at(b.x, b.y), b.ammo === 'nuke');
         if (b.ammo === 'nuke' && !this.calm) {
           this.flashEl.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' });

@@ -8,7 +8,7 @@ import {
 import type { ClientMessage, ErrorCode, ServerMessage } from '../protocol/messages';
 import { BotBrain } from '../match/bot';
 import { Match } from '../match/Match';
-import type { PlayerInfo, PlayerRole, RoomSettings, RoomSnapshot, RoomStatus } from '../types';
+import type { PlayerInfo, PlayerRole, RoomSettings, RoomSnapshot, RoomStatus, TeamId } from '../types';
 
 export type SendFn = (connId: string, msg: ServerMessage) => void;
 
@@ -71,6 +71,7 @@ export class RoomManager {
       case 'leave': return this.onLeave(connId);
       case 'setReady': return this.onSetReady(connId, msg);
       case 'setTeam': return this.onSetTeam(connId, msg);
+      case 'shuffleTeams': return this.onShuffleTeams(connId);
       case 'updateSettings': return this.onUpdateSettings(connId, msg);
       case 'addBot': return this.onAddBot(connId, msg);
       case 'removeBot': return this.onRemoveBot(connId, msg);
@@ -244,15 +245,64 @@ export class RoomManager {
     const ctx = this.ctx(connId);
     if (!ctx) return;
     const { room, me } = ctx;
-    if (room.status !== 'lobby' || room.settings.mode !== 'team' || me.role !== 'player') {
+    if (room.status !== 'lobby' || room.settings.mode !== 'team') {
       return this.err(connId, 'bad_state', 'Teams can only be changed in the lobby of a team game.');
     }
-    if (me.team === msg.team) return;
+    // v1.8: the host can move anyone. Everyone else moves only themselves.
+    const movingOther = msg.playerId !== undefined && msg.playerId !== me.id;
+    if ((movingOther || msg.swapWith !== undefined) && me.id !== room.hostId) {
+      return this.err(connId, 'not_host', 'Only the host can rearrange teams.');
+    }
+    const who = movingOther ? room.players.find((p) => p.id === msg.playerId) : me;
+    if (!who || who.role !== 'player') return this.err(connId, 'bad_state', 'Only players can be on a team.');
+    if (who.team === msg.team) return;
+    const unready = (p: PlayerInfo) => {
+      if (p.id !== room.hostId && !p.isBot) p.ready = false;
+    };
+    if (msg.swapWith !== undefined) {
+      const other = room.players.find((p) => p.id === msg.swapWith);
+      if (!other || other.role !== 'player' || other.team !== msg.team) {
+        return this.err(connId, 'bad_state', 'That player is not on that team.');
+      }
+      other.team = who.team;
+      who.team = msg.team;
+      unready(who);
+      unready(other);
+      this.broadcast(room);
+      return;
+    }
     if (teamCounts(room.players)[msg.team] >= room.settings.teamSizes[msg.team]) {
       return this.err(connId, 'team_full', 'That team is full.');
     }
-    me.team = msg.team;
-    if (me.id !== room.hostId) me.ready = false;
+    who.team = msg.team;
+    unready(who);
+    this.broadcast(room);
+  }
+
+  /** v1.8: the host deals everyone out into random teams, as even as the team sizes allow. */
+  private onShuffleTeams(connId: string): void {
+    const ctx = this.hostCtx(connId);
+    if (!ctx) return;
+    const { room } = ctx;
+    if (room.status !== 'lobby' || room.settings.mode !== 'team') {
+      return this.err(connId, 'bad_state', 'Teams can only be shuffled in the lobby of a team game.');
+    }
+    const seated = combatants(room.players);
+    for (let i = seated.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(this.random() * (i + 1));
+      [seated[i], seated[j]] = [seated[j]!, seated[i]!];
+    }
+    const left = { ...room.settings.teamSizes };
+    seated.forEach((p, i) => {
+      // Alternate blue, red, blue... skipping a team once it is full.
+      let t: TeamId = i % 2 === 0 ? 'blue' : 'red';
+      if (left[t] <= 0) t = t === 'blue' ? 'red' : 'blue';
+      left[t] -= 1;
+      if (p.team !== t) {
+        p.team = t;
+        if (p.id !== room.hostId && !p.isBot) p.ready = false;
+      }
+    });
     this.broadcast(room);
   }
 

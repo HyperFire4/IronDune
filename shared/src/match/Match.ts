@@ -1,6 +1,6 @@
 import {
-  ABILITIES, ABILITY, AIM, AIRSTRIKE, DRILL, FIRE, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
-  TANK_CLASSES, WORLD, classOf, isPlayerAmmo,
+  ABILITIES, ABILITY, AIM, AIRSTRIKE, DRILL, FIRE, GRAVITY, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
+  TANK_CLASSES, WORLD, ammoLockTurns, classOf, isPlayerAmmo,
   type AbilityId, type AmmoId, type AmmoSpec, type MapRules, type TankClassId,
 } from '../constants';
 import {
@@ -43,6 +43,8 @@ interface Shell extends ShellState {
   /** v1.5: fired with Quake (bigger blast) or Inferno (bigger fire). */
   quake?: boolean;
   inferno?: boolean;
+  /** v1.8 Gravity: fired with Magnet, so the blast pulls instead of pushing. */
+  magnet?: boolean;
 }
 
 /** v1.5: a fire patch, with how hard it burns. */
@@ -164,6 +166,7 @@ export class Match {
         armed: null,
         bonus: false,
         retreat: false,
+        turnsTaken: 0,
         alive: true,
         moving: false,
         aim: facing === 1 ? AIM.startAngle : 180 - AIM.startAngle,
@@ -213,7 +216,7 @@ export class Match {
     const t = this.activeTank(playerId);
     if (!t || t.retreat) return false;
     if (ammo !== 'standard') {
-      if ((t.stock[ammo] ?? 0) <= 0) return false;
+      if ((t.stock[ammo] ?? 0) <= 0 || ammoLockTurns(t, ammo) > 0) return false;
       t.stock[ammo] = (t.stock[ammo] ?? 0) - 1;
     }
     t.move = 0;
@@ -246,6 +249,7 @@ export class Match {
       }
       if (t.armed === 'quake') sh.quake = true;
       if (t.armed === 'inferno') sh.inferno = true;
+      if (t.armed === 'magnet') sh.magnet = true;
     }
     if (t.armed === 'double') this.bonusFor = t.id;
     t.armed = null;
@@ -568,8 +572,10 @@ export class Match {
   }
 
   /** A shell explodes, and whatever it carries comes out. */
-  private detonate(s: Shell, x: number, y: number): void {
-    this.explode(x, y, s.owner, s.ammo, s.quake === true);
+  private detonate(s: Shell, x: number, y: number, underground = false): void {
+    const shover = this.tanks.get(s.owner);
+    const force = shover && classOf(shover).shoves ? (s.magnet ? 'pull' : 'push') : null;
+    this.explode(x, y, s.owner, s.ammo, s.quake === true, underground, force);
     // Flamer: the ground where it lands catches fire.
     const owner = this.tanks.get(s.owner);
     if (owner && classOf(owner).ignites) this.ignite(x, s.owner, s.inferno === true, AMMO[s.ammo].blastRadius / AMMO.standard.blastRadius);
@@ -606,8 +612,10 @@ export class Match {
     return undefined;
   }
 
-  private explode(x: number, y: number, owner: string, ammoId: AmmoId, quake = false): void {
+  private explode(x: number, y: number, owner: string, ammoId: AmmoId, quake = false, underground = false, force: 'push' | 'pull' | null = null): void {
     let ammo = this.ownerAmmo(owner, AMMO[ammoId]);
+    // v1.8: a Driller shell that goes off underground hits about a quarter softer.
+    if (underground) ammo = { ...ammo, damage: Math.round(ammo.damage * DRILL.undergroundDamage) };
     if (quake) {
       ammo = {
         ...ammo,
@@ -638,6 +646,8 @@ export class Match {
         this.slide(t, dir as 1 | -1, this.rules.knockback * Math.min(1.6, damage / AMMO.standard.damage));
       }
     }
+    // v1.8 Gravity: the blast shoves (or with Magnet, pulls) every tank in reach.
+    if (force) this.gravityForce(x, y, owner, ammo, force);
     this.checkFalls(owner, hits);
     this.blasts.push({
       id: this.nextBlastId++,
@@ -649,7 +659,36 @@ export class Match {
       hits,
       crater,
       age: 0,
+      ...(force ? { force } : {}),
     });
+  }
+
+  /**
+   * v1.8 Gravity: tanks near the blast slide away from it (push) or toward it (pull), more the
+   * closer they are. Teammates are spared. Nearest tanks move first, so they do not block the rest.
+   */
+  private gravityForce(x: number, y: number, owner: string, ammo: AmmoSpec, force: 'push' | 'pull'): void {
+    const ownerTank = this.tanks.get(owner);
+    const reach = ammo.blastRadius * (force === 'pull' ? GRAVITY.magnetReach : GRAVITY.reach);
+    const caught = [...this.tanks.values()]
+      .filter((t) => t.alive && (t.id === owner || t.team === null || t.team !== ownerTank?.team))
+      .map((t) => {
+        const c = tankHitCenter(this.terrain, t);
+        return { t, d: Math.hypot(c.x - x, c.y - y) };
+      })
+      .filter((o) => o.d < reach)
+      .sort((a, b) => a.d - b.d);
+    for (const { t, d } of caught) {
+      const k = 1 - d / reach;
+      if (force === 'push') {
+        const dir = Math.abs(t.x - x) < 1 ? -t.facing : Math.sign(t.x - x);
+        this.slide(t, dir as 1 | -1, GRAVITY.push * (0.35 + 0.65 * k));
+      } else {
+        const gap = Math.abs(x - t.x);
+        if (gap < 4) continue;
+        this.slide(t, Math.sign(x - t.x) as 1 | -1, Math.min(gap, GRAVITY.pull * (0.35 + 0.65 * k)));
+      }
+    }
   }
 
   /** A class changes how hard and how wide its shells hit (the Sniper's are small and deadly). */
@@ -919,6 +958,9 @@ export class Match {
   }
 
   private beginTurn(): void {
+    // v1.8: the tank whose turn just ended has finished one more turn (Nuke unlock).
+    const prev = this.currentId ? this.tanks.get(this.currentId) : undefined;
+    if (prev) prev.turnsTaken += 1;
     for (const t of this.tanks.values()) {
       t.move = 0;
       t.moving = false;
@@ -1054,7 +1096,7 @@ export class Match {
     s.vy = 0;
     // Landed right on top of an enemy's spot: no need to dig any further.
     if (this.drillVictim(s)) {
-      this.detonate(s, s.x, this.drillGround(s.x) + 4);
+      this.detonate(s, s.x, this.drillGround(s.x) + 4, true);
       return 'boom';
     }
     return 'drilling';
@@ -1080,13 +1122,13 @@ export class Match {
     const c = Math.round(nx);
     if (nx < 0 || nx > WORLD.width || isVoid(this.terrain[c]!)) {
       // Dug out into a gap or off the map: it blows where it is.
-      this.detonate(s, s.x, this.drillGround(s.x) + 4);
+      this.detonate(s, s.x, this.drillGround(s.x) + 4, true);
       return false;
     }
     s.x = nx;
     s.y = this.drillGround(nx) + DRILL.depth;
     if (this.drillVictim(s) || s.drill <= 0) {
-      this.detonate(s, s.x, this.drillGround(s.x) + 4);
+      this.detonate(s, s.x, this.drillGround(s.x) + 4, true);
       return false;
     }
     return true;

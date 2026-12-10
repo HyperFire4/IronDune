@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { AIM, clamp, facingForAngle, isPlayerAmmo, type AmmoId, type ClientMessage, type MatchSnapshot } from '@irondune/shared';
+import { AIM, ammoLockTurns, clamp, facingForAngle, isPlayerAmmo, type AmmoId, type ClientMessage, type MatchSnapshot } from '@irondune/shared';
 
 export interface AimDraft {
   angle: number;
@@ -22,6 +22,8 @@ class AimControl {
   /** The ammo picked for the next shot. Stays picked between turns until it runs out. */
   private ammo: AmmoId = 'standard';
   private stock: Partial<Record<AmmoId, number>> = {};
+  /** v1.8: own turns played, for ammo that unlocks later (the Nuke). */
+  private turnsTaken = 0;
   private turn = -1;
   private editedAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -33,7 +35,8 @@ class AimControl {
 
   /** How many of an ammo the local player has left. Standard is unlimited. */
   left(id: AmmoId): number {
-    return id === 'standard' ? Infinity : this.stock[id] ?? 0;
+    if (id === 'standard') return Infinity;
+    return ammoLockTurns({ turnsTaken: this.turnsTaken }, id) > 0 ? 0 : this.stock[id] ?? 0;
   }
 
   selectAmmo(id: AmmoId): void {
@@ -56,6 +59,7 @@ class AimControl {
     const me = selfId ? state.tanks.find((t) => t.id === selfId) : undefined;
     if (me) {
       this.stock = me.stock ?? {};
+      this.turnsTaken = me.turnsTaken ?? 0;
       if (this.left(this.ammo) <= 0) {
         this.ammo = 'standard';
         this.emit();
@@ -108,6 +112,7 @@ class AimControl {
     this.turn = -1;
     this.ammo = 'standard';
     this.stock = {};
+    this.turnsTaken = 0;
     this.set(null);
   }
 

@@ -185,3 +185,14 @@
   .hangar__chips i { font-size: 11px; padding: 2px 6px; }
   .lobby__start { min-height: 46px; font-size: 20px; min-width: 180px; }
 }
+
+/* v1.8: the host rearranging teams. */
+.row__move { white-space: nowrap; }
+.row__move[data-team='red'] { color: var(--red); }
+.row__move[data-team='blue'] { color: var(--blue); }
+.row[data-swap] { box-shadow: inset 0 0 0 2px var(--amber, #f0a43a); }
+.roster__hint { margin: 0 0 8px; font-size: 14px; font-weight: 700; letter-spacing: 0.06em; color: var(--amber-hi, #ffc46b); }
+/* Team columns are half width: let a row's chips and buttons wrap onto a second line instead of overflowing. */
+.roster__cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.team .row { flex-wrap: wrap; row-gap: 4px; padding-top: 6px; padding-bottom: 6px; }
+.team .row__name { flex: 1 1 90px; }

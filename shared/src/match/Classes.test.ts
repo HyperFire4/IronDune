@@ -3,6 +3,8 @@ import { ABILITY, MAP_IDS, TANK_CLASSES, TANK_CLASS_IDS } from '../constants';
 import { defaultSettings } from '../gameRules/lobby';
 import { BotBrain } from './bot';
 import { Match, type MatchPlayer } from './Match';
+import { surfaceY } from '../gameRules/terrain';
+import { isVoid } from '../gameRules/mapLayout';
 
 const seeded = (seed: number) => () => {
   seed = (seed * 16807) % 2147483647;
@@ -16,6 +18,11 @@ const players = (a: MatchPlayer['tankClass'], b: MatchPlayer['tankClass']): Matc
 
 const settings = (patch = {}) => ({ ...defaultSettings(), turnSeconds: 0, wind: false, ...patch });
 
+type Internals = { tanks: Map<string, { x: number; y: number; hp: number }> };
+const inside = (m: Match) => (m as unknown as Internals).tanks;
+const tankOf = (m: Match, id: string) => m.peek().tanks.find((t) => t.id === id)!;
+const flight = (m: Match) => { for (let i = 0; i < 30 * 40 && m.phase !== 'aiming' && m.phase !== 'over'; i += 1) m.tick(1 / 30); };
+
 describe('tank classes', () => {
   it('gives each class its own health, fuel and abilities', () => {
     for (const cls of TANK_CLASS_IDS) {
@@ -28,7 +35,7 @@ describe('tank classes', () => {
   });
 
   it('turning classes off gives everyone the classic tank', () => {
-    const m = new Match(players('heavy', 'scout'), settings({ classes: false }), seeded(3));
+    const m = new Match(players('heavy', 'gravity'), settings({ classes: false }), seeded(3));
     for (const t of m.peek().tanks) {
       expect(t.cls).toBe('standard');
       expect(t.maxHp).toBe(100);
@@ -51,18 +58,6 @@ describe('tank classes', () => {
     }
   });
 
-  it('scout dash moves the tank without fuel', () => {
-    const m = new Match(players('scout', 'heavy'), settings(), seeded(7));
-    const id = m.current!;
-    const before = m.peek().tanks.find((t) => t.id === id)!;
-    if (before.cls !== 'scout') return;
-    expect(m.useAbility(id, 'dash')).toBe(true);
-    const after = m.peek().tanks.find((t) => t.id === id)!;
-    expect(Math.abs(after.x - before.x)).toBeGreaterThan(20);
-    expect(after.fuel).toBe(before.fuel);
-    expect(after.abilities.dash).toBe((before.abilities.dash ?? 0) - 1);
-  });
-
   it('double shot gives a bonus shot after the first lands', () => {
     const m = new Match(players('artillery', 'artillery'), settings(), seeded(9));
     const id = m.current!;
@@ -73,46 +68,6 @@ describe('tank classes', () => {
     expect(s.currentId).toBe(id);
     expect(s.tanks.find((t) => t.id === id)!.bonus).toBe(true);
     expect(m.useAbility(id, 'double')).toBe(false);
-  });
-
-  it('scout gets a timed run after its shot, and cannot fire in it', () => {
-    const m = new Match(players('scout', 'scout'), settings(), seeded(13));
-    const id = m.current!;
-    expect(m.fire(id)).toBe(true);
-    for (let i = 0; i < 2000 && m.phase !== 'aiming'; i += 1) m.tick(1 / 30);
-    const s = m.peek();
-    expect(s.currentId).toBe(id);
-    expect(s.tanks.find((t) => t.id === id)!.retreat).toBe(true);
-    expect(s.timeLeft).toBe(ABILITY.retreatSeconds);
-    expect(m.fire(id)).toBe(false);
-    for (let i = 0; i < 30 * (ABILITY.retreatSeconds + 1); i += 1) m.tick(1 / 30);
-    expect(m.current).not.toBe(id);
-    expect(m.peek().tanks.every((t) => !t.retreat)).toBe(true);
-  });
-
-  it('a mine blows up under an enemy that drives onto it', () => {
-    const m = new Match(players('scout', 'heavy'), settings(), seeded(15));
-    const sc = m.peek().tanks.find((t) => t.cls === 'scout')!;
-    // Play turns until it is the scout's, then lay a mine and hand over.
-    if (m.current !== sc.id) m.endTurn(m.current!);
-    expect(m.useAbility(sc.id, 'mine')).toBe(true);
-    expect(m.useAbility(sc.id, 'mine')).toBe(false); // not on top of the first one
-    expect(m.peek().mines).toHaveLength(1);
-    const mine = m.peek().mines[0]!;
-    m.endTurn(sc.id);
-    const foe = m.current!;
-    // Spawns are far apart: put the enemy just beside the mine for the test.
-    const tanks = (m as unknown as { tanks: Map<string, { x: number }> }).tanks;
-    tanks.get(sc.id)!.x = mine.x + 600; // the scout drove off
-    tanks.get(foe)!.x = mine.x + 70;
-    const start = m.peek().tanks.find((t) => t.id === foe)!;
-    const hpBefore = start.hp;
-    // Drive the enemy toward the mine until it goes off or the fuel runs out.
-    m.setMove(foe, mine.x < start.x ? -1 : 1);
-    for (let i = 0; i < 30 * 20 && m.peek().mines.length > 0 && m.current === foe; i += 1) m.tick(1 / 30);
-    expect(m.peek().mines).toHaveLength(0);
-    expect(m.peek().tanks.find((t) => t.id === foe)!.hp).toBeLessThan(hpBefore);
-    expect(m.peek().blasts.some((b) => b.ammo === 'mine')).toBe(true);
   });
 
   it('artillery carries its own shells, nobody else does', () => {
@@ -139,12 +94,82 @@ describe('tank classes', () => {
     expect(m.steer(id, 1800, 600)).toBe(false);
   });
 
+  it('v1.8: heavy is the toughest class', () => {
+    for (const cls of TANK_CLASS_IDS) expect(TANK_CLASSES.heavy.hp).toBeGreaterThanOrEqual(TANK_CLASSES[cls].hp);
+    expect(TANK_CLASSES.heavy.hp).toBe(135);
+    expect(TANK_CLASS_IDS).not.toContain('scout');
+  });
+
+  it('gravity blasts shove nearby enemies away on any map', () => {
+    const m = new Match(players('gravity', 'standard'), settings({ mapId: 'desert' }), seeded(21));
+    if (m.current !== 'a') m.endTurn(m.current!);
+    const t = inside(m);
+    t.get('b')!.x = t.get('a')!.x + 900;
+    m.endTurn('a');
+    m.endTurn('b');
+    // Drop a shell just beside b: it should be shoved away from the blast.
+    const bx = tankOf(m, 'b').x;
+    const ax = tankOf(m, 'a').x;
+    const side = ax < bx ? -1 : 1; // the blast lands on a's side of b
+    const blastX = bx + side * 60;
+    (m as unknown as { explode: (x: number, y: number, o: string, a: string, q: boolean, u: boolean, f: string | null) => void })
+      .explode(blastX, surfaceY(m.init.terrain, blastX) - 4, 'a', 'standard', false, false, 'push');
+    const moved = tankOf(m, 'b').x - bx;
+    expect(Math.sign(moved)).toBe(-side);
+    expect(Math.abs(moved)).toBeGreaterThan(40);
+    expect(m.peek().blasts.at(-1)!.force).toBe('push');
+  });
+
+  it('a magnet shot pulls enemies in toward the blast, from further away', () => {
+    const m = new Match(players('gravity', 'standard'), settings({ mapId: 'desert' }), seeded(23));
+    if (m.current !== 'a') m.endTurn(m.current!);
+    const t = inside(m);
+    t.get('b')!.x = t.get('a')!.x + 1000;
+    const bx = tankOf(m, 'b').x;
+    const blastX = bx + 150; // past b
+    (m as unknown as { explode: (x: number, y: number, o: string, a: string, q: boolean, u: boolean, f: string | null) => void })
+      .explode(blastX, surfaceY(m.init.terrain, blastX) - 4, 'a', 'standard', false, false, 'pull');
+    const after = tankOf(m, 'b').x;
+    expect(after).toBeGreaterThan(bx + 30); // pulled toward the blast
+    expect(after).toBeLessThanOrEqual(blastX + 1); // never past it
+  });
+
+  it('gravity shells really carry the force, and Magnet arms the next shot', () => {
+    const m = new Match(players('gravity', 'gravity'), settings({ mapId: 'desert' }), seeded(25));
+    const id = m.current!;
+    expect(m.useAbility(id, 'magnet')).toBe(true);
+    expect(tankOf(m, id).armed).toBe('magnet');
+    expect(m.fire(id)).toBe(true);
+    flight(m);
+    const b = m.peek().blasts.find((v) => v.owner === id && v.radius > 0);
+    expect(b?.force).toBe('pull');
+    expect(tankOf(m, id).abilities.magnet).toBe(1);
+  });
+
+  it('a shove off a sky island is a fall', () => {
+    const m = new Match(players('gravity', 'standard'), settings({ mapId: 'islands' }), seeded(27));
+    const terrain = m.init.terrain;
+    // Find an island edge: solid ground with a gap within 60 units to its right.
+    let edge = -1;
+    for (let x = 400; x < terrain.length - 100 && edge < 0; x += 1) {
+      if (!isVoid(terrain[x]!) && isVoid(terrain[x + 40]!) && !isVoid(terrain[x - 120]!)) edge = x;
+    }
+    expect(edge).toBeGreaterThan(0);
+    const t = inside(m);
+    t.get('b')!.x = edge - 10;
+    t.get('a')!.x = edge - 1500;
+    const blastX = edge - 70;
+    (m as unknown as { explode: (x: number, y: number, o: string, a: string, q: boolean, u: boolean, f: string | null) => void })
+      .explode(blastX, surfaceY(terrain, blastX) - 4, 'a', 'standard', false, false, 'push');
+    expect(tankOf(m, 'b').alive).toBe(false);
+  });
+
   it('bots of every class finish a match on every map', () => {
     for (const mapId of MAP_IDS) {
       const rnd = seeded(mapId.length * 17);
       const ps: MatchPlayer[] = [
-        { id: 'x', name: 'X', team: null, isBot: true, tankClass: TANK_CLASS_IDS[mapId.length % 6] },
-        { id: 'y', name: 'Y', team: null, isBot: true, tankClass: TANK_CLASS_IDS[(mapId.length + 3) % 6] },
+        { id: 'x', name: 'X', team: null, isBot: true, tankClass: TANK_CLASS_IDS[mapId.length % TANK_CLASS_IDS.length] },
+        { id: 'y', name: 'Y', team: null, isBot: true, tankClass: TANK_CLASS_IDS[(mapId.length + 3) % TANK_CLASS_IDS.length] },
       ];
       const m = new Match(ps, settings({ mapId, wind: true }), rnd);
       const brains = ps.map(() => new BotBrain(rnd, 'hard'));
@@ -154,5 +179,23 @@ describe('tank classes', () => {
       }
       expect(m.phase, mapId).toBe('over');
     }
+  });
+
+  it('gravity bots use magnet shots and still finish a match', () => {
+    const rnd = seeded(31);
+    const ps: MatchPlayer[] = [
+      { id: 'x', name: 'X', team: null, isBot: true, tankClass: 'gravity' },
+      { id: 'y', name: 'Y', team: null, isBot: true, tankClass: 'gravity' },
+    ];
+    const m = new Match(ps, settings({ wind: true }), rnd);
+    const brains = ps.map(() => new BotBrain(rnd, 'normal'));
+    let pulled = false;
+    for (let i = 0; i < 60 * 600 && m.phase !== 'over'; i += 1) {
+      ps.forEach((p, k) => brains[k]!.update(m, p.id, 1 / 20));
+      m.tick(1 / 20);
+      if (m.peek().blasts.some((b) => b.force === 'pull')) pulled = true;
+    }
+    expect(m.phase).toBe('over');
+    expect(pulled).toBe(true);
   });
 });

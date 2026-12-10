@@ -470,6 +470,28 @@ export class Effects {
     }
   }
 
+  /**
+   * v1.8 Gravity: a wave of force from a blast. Streaks race outward (push) or rush inward (pull),
+   * with an indigo ring and glow.
+   */
+  gravityWave(x: number, yDown: number, radius: number, pull: boolean): void {
+    const y = -yDown;
+    const lo = this.quality.level === 'low';
+    const c = C(pull ? '#9fb8ff' : '#7aa2ff');
+    this.ring(x, y, radius * (pull ? 3.2 : 2.4), pull ? 0.7 : 0.5, c, true);
+    this.glare(x, y, radius * 2.2, 0.35, c);
+    const n = lo ? 14 : 30;
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2 + rand(-0.1, 0.1);
+      const r = pull ? radius * rand(2.2, 3) : radius * rand(0.3, 0.6);
+      const speed = pull ? -rand(320, 460) : rand(380, 560);
+      this.streaks.spawn({
+        x: x + Math.cos(a) * r, y: y + Math.abs(Math.sin(a)) * r * 0.6, vx: Math.cos(a) * speed, vy: Math.abs(Math.sin(a)) * speed * 0.6,
+        life: rand(0.35, 0.6), width: rand(2, 3.5), color: c, gravity: 0, drag: 0.6,
+      });
+    }
+  }
+
   /** Ability sparkle: coloured sparks rising around a tank (repair green, shield blue, dash gold). */
   sparkle(x: number, yDown: number, color: string, height = 60): void {
     const y = -yDown;

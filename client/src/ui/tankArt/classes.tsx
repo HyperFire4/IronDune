@@ -26,7 +26,7 @@ const CX = 108;
 const BUILDS: Record<TankClassId, Build> = {
   standard: { L: 128, th: 17, wheels: 5, rollers: 2, hullH: 15, turret: { shape: 'box', w: 64, h: 17, dx: 2 }, gun: { len: 62, r: 2.6, angle: -8, extractor: true } },
   heavy: { L: 156, th: 19, wheels: 7, rollers: 3, hullH: 18, skirt: true, turret: { shape: 'box', w: 78, h: 20, dx: 0 }, gun: { len: 66, r: 3.6, angle: -6, brake: true, extractor: true } },
-  scout: { L: 98, th: 16, wheels: 4, hullH: 12, turret: { shape: 'round', w: 44, h: 15, dx: 4 }, gun: { len: 46, r: 2, angle: -10 } },
+  gravity: { L: 134, th: 18, wheels: 5, rollers: 2, hullH: 16, turret: { shape: 'round', w: 58, h: 18, dx: 0 }, gun: { len: 50, r: 3.2, angle: -10 }, cupola: false },
   artillery: { L: 138, th: 17, wheels: 6, rollers: 2, hullH: 15, turret: { shape: 'casemate', w: 74, h: 23, dx: -10 }, gun: { len: 84, r: 3, angle: -26, brake: true, extractor: true } },
   sniper: { L: 120, th: 16, wheels: 5, rollers: 2, hullH: 13, turret: { shape: 'wedge', w: 58, h: 15, dx: 0 }, gun: { len: 88, r: 1.8, angle: -5, brake: true }, cupola: false },
   rocket: { L: 128, th: 17, wheels: 5, rollers: 2, hullH: 15, turret: { shape: 'box', w: 56, h: 16, dx: 10 }, gun: { len: 40, r: 2.4, angle: -8 } },
@@ -119,14 +119,34 @@ export function FrontKit({ cls, p, paint, l }: { cls: TankClassId; p: string; pa
           <Exhaust x={H.x0 + 8} y={H.top} h={8} />
         </g>
       );
-    case 'scout':
+    case 'gravity': {
+      // v1.8: coils ringing the barrel, and a glowing gravity core in a cage on the back deck.
+      const g = l.gun;
+      const a = (g.angle * Math.PI) / 180;
+      const at = (d: number): [number, number] => [g.px + Math.cos(a) * d, g.py + Math.sin(a) * d];
+      const cx = H.x0 + 22;
+      const cy = H.top - 10;
       return (
         <g>
-          <Antenna x={tl + 8} y={ttop + 2} h={36} lean={-14} />
-          <Headlight x={H.x1 - 8} y={H.top + 4} />
-          <rect x={H.x0 + 4} y={H.top - 5} width="14" height="5" rx="2.5" fill="#3a4245" stroke="#15191a" strokeWidth="0.7" />
+          {[14, 24, 34, 44].map((d) => {
+            const [x, y] = at(d);
+            return (
+              <g key={d} transform={`rotate(${g.angle} ${x} ${y})`}>
+                <rect x={x - 2.4} y={y - g.r - 3.2} width="4.8" height={g.r * 2 + 6.4} rx="1.6" fill={`url(#${p}-metal)`} stroke="#15191a" strokeWidth="0.6" />
+                <rect x={x - 0.7} y={y - g.r - 3.2} width="1.4" height={g.r * 2 + 6.4} fill="#8fb0ff" opacity="0.9" />
+              </g>
+            );
+          })}
+          <circle cx={cx} cy={cy} r="17" fill="#7aa2ff" opacity="0.18" />
+          <rect x={cx - 12} y={H.top - 2} width="24" height="3" fill="#2a3033" />
+          {[-9, 0, 9].map((dx) => <path key={dx} d={`M${cx + dx} ${H.top - 1} V${cy - 9}`} stroke={`url(#${p}-metal)`} strokeWidth="2" />)}
+          <path d={`M${cx - 11} ${cy - 10} h22`} stroke="#2a3033" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx={cx} cy={cy} r="7" fill="#7aa2ff" stroke="#1d2a55" strokeWidth="0.9" />
+          <circle cx={cx - 2} cy={cy - 2} r="2.6" fill="#e6eeff" />
+          <ellipse cx={cx} cy={cy} rx="11" ry="3.6" fill="none" stroke="#b9ccff" strokeWidth="1" opacity="0.9" />
         </g>
       );
+    }
     case 'artillery':
       return (
         <g>

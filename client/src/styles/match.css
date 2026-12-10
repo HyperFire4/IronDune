@@ -170,6 +170,9 @@
 .ammo__chip[aria-selected='true'] { background: var(--amber); color: var(--ink); box-shadow: none; }
 .ammo__chip[aria-selected='true'] .ammo-icon, .ammo__chip[aria-selected='true'] .ammo__count { color: var(--ink); }
 .ammo__chip:disabled { opacity: 0.35; cursor: default; }
+/* v1.8: a shell that unlocks later (the Nuke): greyed, with a "ready in N turns" tag. */
+.ammo__chip[data-locked]:disabled { opacity: 0.7; filter: grayscale(1); }
+.ammo__lock { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--paper); background: rgba(0,0,0,0.55); padding: 1px 4px; line-height: 1.2; white-space: nowrap; }
 .ammo__chip:active:not(:disabled) { transform: scale(0.95); }
 .ammo__blurb { grid-column: 1 / -1; margin: 2px 2px 0; font-size: 15px; color: var(--steel-300); }
 

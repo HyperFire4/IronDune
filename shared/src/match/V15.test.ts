@@ -128,7 +128,9 @@ describe('Driller (v1.5)', () => {
     const blast = m.peek().blasts.find((b) => b.owner === 'a' && b.radius > 0)!;
     // It went off underneath b.
     expect(Math.abs(blast.x - bx)).toBeLessThan(25);
-    expect(tank(m, 'b').hp).toBeLessThanOrEqual(hp - 25);
+    // v1.8: underground blasts hit about 25% softer, but still hurt.
+    expect(tank(m, 'b').hp).toBeLessThanOrEqual(hp - 15);
+    expect(tank(m, 'b').hp).toBeGreaterThan(hp - Math.round(AMMO.standard.damage * TANK_CLASSES.driller.damage));
   });
 
   it('stops after its tunnelling distance, and Quake digs further with a bigger blast', () => {

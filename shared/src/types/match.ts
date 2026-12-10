@@ -37,6 +37,8 @@ export interface TankState {
   fuelMax: number;
   /** Hit and run (Scout): the shot has landed and this tank has a few seconds to drive away. No firing. */
   retreat: boolean;
+  /** v1.8: how many of its own turns this tank has finished. Some ammo (the Nuke) unlocks later. */
+  turnsTaken: number;
 }
 
 /** A Scout mine on the ground. It blows up when an enemy tank drives onto it. */
@@ -116,6 +118,8 @@ export interface BlastEvent {
   crater: Crater | null;
   /** Health given back (Repair). */
   heal?: number;
+  /** v1.8 Gravity: the blast shoved tanks away ('push') or pulled them in ('pull'). */
+  force?: 'push' | 'pull';
 }
 
 /** What one player did over the match. Damage figures are the hit points actually taken off. */

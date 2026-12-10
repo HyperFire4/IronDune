@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Match, type MatchPlayer } from './Match';
 import { BotBrain } from './bot';
 import { planShot } from './aiming';
-import { AMMO, AMMO_STOCK, MAP_IDS, PLAYER_AMMO, SHELL, WORLD, type AmmoId } from '../constants';
+import { AMMO, AMMO_STOCK, MAP_IDS, PLAYER_AMMO, SHELL, WORLD, ammoLockTurns, type AmmoId } from '../constants';
 import { applySettingsPatch, defaultSettings } from '../gameRules/lobby';
 import { simulateShell, launch } from '../gameRules/ballistics';
 import { parseClientMessage } from '../protocol/validate';
@@ -16,6 +16,13 @@ const seeded = (seed: number) => () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
+
+/** v1.8: the Nuke unlocks on a tank's third turn. Skips turns until the current player has played two. */
+function unlockNuke(m: Match): void {
+  const id = m.current!;
+  const turns = () => m.peek().tanks.find((t) => t.id === id)!.turnsTaken;
+  while ((turns() < 2 || m.current !== id) && m.phase !== 'over') m.endTurn(m.current!);
+}
 
 /** Fires `ammo` from the current player at the other tank, and records every snapshot until it lands. */
 function fireAndWatch(m: Match, ammo: AmmoId): { snaps: MatchSnapshot[]; ok: boolean } {
@@ -52,6 +59,7 @@ describe('special ammo', () => {
     const m = new Match([P('a'), P('b')], cfg(), seeded(2));
     const id = m.current!;
     expect(m.fire(id, 'bomblet')).toBe(false); // pieces are not ammo
+    unlockNuke(m);
     expect(fireAndWatch(m, 'nuke').ok).toBe(true);
     expect(m.peek().tanks.find((t) => t.id === id)!.stock.nuke).toBe(0);
     // Back to the same player: no nukes left.
@@ -59,8 +67,30 @@ describe('special ammo', () => {
     if (m.phase !== 'over') expect(m.fire(id, 'nuke')).toBe(false);
   });
 
+  it('the nuke is locked for your first two turns, for players and bots alike', () => {
+    const m = new Match([P('a'), P('b')], cfg(), seeded(4));
+    const id = m.current!;
+    const mine = () => m.peek().tanks.find((t) => t.id === id)!;
+    expect(mine().turnsTaken).toBe(0);
+    expect(ammoLockTurns(mine(), 'nuke')).toBe(2);
+    expect(m.fire(id, 'nuke')).toBe(false);
+    expect(mine().stock.nuke).toBe(1); // not used up by the refused shot
+    m.endTurn(id);
+    m.endTurn(m.current!);
+    expect(m.current).toBe(id);
+    expect(ammoLockTurns(mine(), 'nuke')).toBe(1);
+    expect(m.fire(id, 'nuke')).toBe(false);
+    m.endTurn(id);
+    m.endTurn(m.current!);
+    expect(ammoLockTurns(mine(), 'nuke')).toBe(0);
+    expect(fireAndWatch(m, 'nuke').ok).toBe(true);
+    // Other ammo is never locked.
+    expect(ammoLockTurns({ turnsTaken: 0 }, 'cluster')).toBe(0);
+  });
+
   it.each(PLAYER_AMMO.filter((a) => a in AMMO_STOCK))('%s flies, does its thing, and the turn passes on', (ammo) => {
     const m = new Match([P('a'), P('b')], cfg({ mapId: 'desert' }), seeded(3));
+    if (ammo === 'nuke') unlockNuke(m);
     const first = m.current;
     const { snaps, ok } = fireAndWatch(m, ammo);
     expect(ok).toBe(true);

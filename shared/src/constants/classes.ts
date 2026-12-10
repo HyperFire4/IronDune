@@ -4,7 +4,7 @@ import type { AmmoId } from './ammo';
  * Tank classes (Phase 11). Every number that makes one class play differently lives here, so
  * balancing a class is editing one row. Server, offline match, bot and renderer all read it.
  */
-export type TankClassId = 'standard' | 'heavy' | 'scout' | 'artillery' | 'sniper' | 'rocket' | 'engineer' | 'flamer' | 'driller';
+export type TankClassId = 'standard' | 'heavy' | 'gravity' | 'artillery' | 'sniper' | 'rocket' | 'engineer' | 'flamer' | 'driller';
 
 /**
  * Things a tank can do besides drive and shoot. Each class has one or two.
@@ -18,8 +18,10 @@ export type TankClassId = 'standard' | 'heavy' | 'scout' | 'artillery' | 'sniper
  * - mine: drop a hidden mine where you stand. It blows up when an enemy drives onto it.
  * - inferno (v1.5, Flamer): this turn's shot leaves a much bigger fire that burns for longer.
  * - quake (v1.5, Driller): this turn's shell tunnels twice as far and blows a much bigger hole.
+ * - magnet (v1.8, Gravity): this turn's shell pulls tanks in toward the blast instead of shoving them away.
+ * (dash and mine belonged to the Scout, which v1.8 retired. The engine still supports them.)
  */
-export type AbilityId = 'shield' | 'dash' | 'double' | 'laser' | 'missile' | 'repair' | 'wall' | 'mine' | 'inferno' | 'quake';
+export type AbilityId = 'shield' | 'dash' | 'double' | 'laser' | 'missile' | 'repair' | 'wall' | 'mine' | 'inferno' | 'quake' | 'magnet';
 
 export interface AbilitySpec {
   id: AbilityId;
@@ -41,6 +43,7 @@ export const ABILITIES: Record<AbilityId, AbilitySpec> = {
   mine: { id: 'mine', name: 'Mine', blurb: 'Drop a mine here. It blows up when an enemy drives onto it.', arms: false },
   inferno: { id: 'inferno', name: 'Inferno', blurb: 'This shot starts a huge fire that burns for longer.', arms: true },
   quake: { id: 'quake', name: 'Quake shell', blurb: 'This shell tunnels twice as far and blows a huge hole.', arms: true },
+  magnet: { id: 'magnet', name: 'Magnet shot', blurb: 'This shell pulls tanks in toward the blast from far around.', arms: true },
 };
 
 export interface TankClassSpec {
@@ -73,11 +76,13 @@ export interface TankClassSpec {
   ignites?: boolean;
   /** v1.5 Driller: its shells burrow into the ground and blow up underneath the target. */
   drills?: boolean;
+  /** v1.8 Gravity: its blasts shove tanks hard, on every map (see GRAVITY). */
+  shoves?: boolean;
   /** Picker stat bars, 1 to 5. Presentation only. */
   stats: { armour: number; speed: number; range: number; punch: number };
 }
 
-export const TANK_CLASS_IDS: readonly TankClassId[] = ['heavy', 'scout', 'artillery', 'sniper', 'rocket', 'engineer', 'flamer', 'driller'];
+export const TANK_CLASS_IDS: readonly TankClassId[] = ['heavy', 'gravity', 'artillery', 'sniper', 'rocket', 'engineer', 'flamer', 'driller'];
 
 export const TANK_CLASSES: Record<TankClassId, TankClassSpec> = {
   /** Everyone drives this when the room turns tank classes off. Not in the picker. */
@@ -89,16 +94,18 @@ export const TANK_CLASSES: Record<TankClassId, TankClassSpec> = {
   },
   heavy: {
     id: 'heavy', name: 'Heavy', role: 'Tank', blurb: 'Big, tough and slow. Once a match, raise a shield that halves the damage you take.',
-    size: 1.28, hp: 120, fuel: 0.75, speed: 0.7, range: 1, damage: 1, blast: 1.05,
+    size: 1.28, hp: 135, fuel: 0.75, speed: 0.7, range: 1, damage: 1, blast: 1.05,
     abilities: { shield: 1 },
-    stats: { armour: 4, speed: 1, range: 3, punch: 3 },
+    stats: { armour: 5, speed: 1, range: 3, punch: 3 },
   },
-  scout: {
-    id: 'scout', name: 'Scout', role: 'Hit and run', blurb: 'Tiny and fast. After every shot it gets 6 seconds to drive away. Lays mines that blow up under enemies.',
-    size: 0.78, hp: 85, fuel: 2, speed: 1.55, range: 1, damage: 1, blast: 1,
-    abilities: { mine: 3, dash: 2 },
-    hitAndRun: true,
-    stats: { armour: 2, speed: 5, range: 3, punch: 3 },
+  // v1.8: replaces the Scout.
+  gravity: {
+    id: 'gravity', name: 'Gravity', role: 'Push and pull',
+    blurb: 'Every blast shoves tanks hard: knock enemies off roofs, islands and ledges, into lava or the sea. Magnet shots pull them in instead.',
+    size: 1.06, hp: 100, fuel: 1, speed: 0.9, range: 1, damage: 0.9, blast: 1.1,
+    abilities: { magnet: 2 },
+    shoves: true,
+    stats: { armour: 3, speed: 2, range: 3, punch: 3 },
   },
   artillery: {
     id: 'artillery', name: 'Artillery', role: 'Big guns', blurb: 'Longest range, plus its own shells: Barrage rains five shells and Bunker Buster digs huge holes. Fires two shots in a row twice a match.',
@@ -205,6 +212,21 @@ export const DRILL = {
   quakeDistance: 600,
   quakeBlast: 1.4,
   quakeDamage: 1.15,
+  /** v1.8: damage of a shell that blows up underground, as a fraction (direct hits above ground are unchanged). */
+  undergroundDamage: 0.75,
+} as const;
+
+/**
+ * v1.8 Gravity. Its blasts shove every tank within `reach` x the blast radius (not its teammates),
+ * up to `push` units for a tank right at the centre, less further out. On top of any map knockback.
+ * A Magnet shot pulls instead, from `magnetReach` x the blast radius, up to `pull` units (never
+ * past the centre).
+ */
+export const GRAVITY = {
+  reach: 1.6,
+  push: 130,
+  magnetReach: 3,
+  pull: 170,
 } as const;
 
 /** The class of a tank or player, falling back to the default for old data. */

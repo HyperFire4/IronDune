@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_CLASS, DEFAULT_PLAYER_NAME, type TankClassId } from '@irondune/shared';
+import { DEFAULT_CLASS, DEFAULT_PLAYER_NAME, isTankClass, type TankClassId } from '@irondune/shared';
 
 /** Graphics quality. Auto picks Low on small or slower phones and High everywhere else. */
 export type GraphicsQuality = 'auto' | 'high' | 'low';
@@ -42,7 +42,10 @@ const defaults = (): UserSettings => ({
 function load(): UserSettings {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...defaults(), ...(JSON.parse(raw) as Partial<UserSettings>) } : defaults();
+    const saved = raw ? { ...defaults(), ...(JSON.parse(raw) as Partial<UserSettings>) } : defaults();
+    // v1.8: the Scout was retired, so a saved class that no longer exists goes back to the default.
+    if (!isTankClass(saved.tankClass)) saved.tankClass = DEFAULT_CLASS;
+    return saved;
   } catch {
     return defaults();
   }

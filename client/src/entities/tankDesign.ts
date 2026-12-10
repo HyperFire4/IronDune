@@ -1,5 +1,5 @@
 /**
- * A tank's look, as data. Tank classes (heavy, scout, artillery...) can be added later as new
+ * A tank's look, as data. Tank classes (heavy, gravity, artillery...) can be added later as new
  * entries here, and TankModel builds any of them. Sizes are in the tank art's own units (world
  * units before TANK.scale); +x is forward, +y is up, 0 is the ground under the middle of the tank.
  *
@@ -42,7 +42,7 @@ export interface TankDesign {
   kit?: TankKit;
 }
 
-export type TankKit = 'heavy' | 'scout' | 'artillery' | 'sniper' | 'rocket' | 'engineer' | 'flamer' | 'driller';
+export type TankKit = 'heavy' | 'gravity' | 'artillery' | 'sniper' | 'rocket' | 'engineer' | 'flamer' | 'driller';
 
 export const TANK_DESIGNS = {
   standard: {
@@ -65,15 +65,16 @@ export const TANK_DESIGNS = {
     extras: { antenna: true, cupola: true, skirts: true, exhaust: true, lights: true, stowage: false, emblem: false },
     kit: 'heavy',
   },
-  scout: {
-    id: 'scout',
-    name: 'Scout',
-    tracks: { length: 70, height: 14, width: 9, gap: 14, wheels: 4 },
-    hull: { length: 64, bottom: 7, top: 22, width: 26, nose: 20 },
-    turret: { shape: 'wedge', length: 30, height: 15, width: 22, x: 2 },
-    barrel: { radius: 2.1, brake: false, sleeve: false },
-    extras: { antenna: true, cupola: false, skirts: false, exhaust: true, lights: true, stowage: false, emblem: true },
-    kit: 'scout',
+  // v1.8: replaces the Scout. Broad and squat, a short fat gun ringed with coils.
+  gravity: {
+    id: 'gravity',
+    name: 'Gravity',
+    tracks: { length: 80, height: 19, width: 12, gap: 17, wheels: 5 },
+    hull: { length: 72, bottom: 8, top: 27, width: 34, nose: 12 },
+    turret: { shape: 'dome', length: 38, height: 18, width: 30, x: 1 },
+    barrel: { radius: 3.4, brake: false, sleeve: false },
+    extras: { antenna: true, cupola: false, skirts: true, exhaust: true, lights: true, stowage: false, emblem: false },
+    kit: 'gravity',
   },
   artillery: {
     id: 'artillery',

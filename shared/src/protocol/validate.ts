@@ -72,7 +72,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return typeof raw.ready === 'boolean' ? { type: 'setReady', ready: raw.ready } : null;
     case 'setTeam': {
       const t = team(raw.team);
-      return t ? { type: 'setTeam', team: t } : null;
+      if (!t) return null;
+      const playerId = raw.playerId === undefined ? undefined : str(raw.playerId, 64);
+      const swapWith = raw.swapWith === undefined ? undefined : str(raw.swapWith, 64);
+      if (playerId === null || swapWith === null) return null;
+      return { type: 'setTeam', team: t, ...(playerId ? { playerId } : {}), ...(swapWith ? { swapWith } : {}) };
+    }
+    case 'shuffleTeams': {
+      return { type: 'shuffleTeams' };
     }
     case 'updateSettings':
       return { type: 'updateSettings', settings: sanitizeSettingsPatch(raw.settings) };

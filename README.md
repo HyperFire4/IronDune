@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> **Version 1.7**. New Gunsight logo and app icons, a cleaner steel look with no camo, a hangar-style lobby that shows your tank big, and detailed new pictures of every tank class. Version 1.6: a complete redesign of every screen outside the battle: a gritty military look (gunmetal steel and stencil type), a new home screen with a dog tag, ranks and an Armory of all classes and battlefields, a briefing-room lobby, a field manual, a personnel-file service record and a stamped victory screen. The in-match HUD is unchanged. Version 1.5: Flamer and Driller classes, Arctic Base and City Rooftops, a Random map. Version 1.4: optional match time limit with an overtime health drain. Version 1.3: maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
+> **Version 1.8**. Balance changes and a new class: Heavy has 135 health, the Nuke unlocks on your third turn, Driller shells that go off underground hit 25% softer, and the Scout is replaced by **Gravity**, whose blasts shove tanks hard and whose Magnet shots pull them in. Hosts can now rearrange teams (move, swap or shuffle players and bots). Version 1.7: new Gunsight logo and app icons, a cleaner steel look with no camo, a hangar-style lobby that shows your tank big, and detailed new pictures of every tank class. Version 1.6: a complete redesign of every screen outside the battle: a gritty military look (gunmetal steel and stencil type), a new home screen with a dog tag, ranks and an Armory of all classes and battlefields, a briefing-room lobby, a field manual, a personnel-file service record and a stamped victory screen. The in-match HUD is unchanged. Version 1.5: Flamer and Driller classes, Arctic Base and City Rooftops, a Random map. Version 1.4: optional match time limit with an overtime health drain. Version 1.3: maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
 
 ## Run it
 ```bash
@@ -388,3 +388,22 @@ redesigned; the in-match HUD (desktop and the see-through phone HUD) keeps its v
 - **Lobby**: "Your tank" is now a hangar: your selected tank is shown large in a lit bay with its health, stats and abilities, above a strip of the eight classes to pick from.
 - **Tank pictures**: every class is redrawn with shading, tracks with road wheels, sprocket and idler, turret, cupola, barrel with muzzle brake, and class kit (Heavy armour bricks and skirts, Scout whip antenna, Artillery recoil spade, Sniper scope, Rocket launcher pod, Engineer dozer blade and crane, Flamer fuel tanks and flame, Driller drill bit). `client/src/ui/tankArt/` (`palette.ts`, `parts.tsx`, `classes.tsx`), used by `TankBadge.tsx`.
 - Deleted files: `client/src/ui/emblemArt.ts`, `client/src/styles/textures/camo.svg`, `camo-steel.svg`, `camo-desert.svg`.
+
+## Version 1.8: balance changes, Gravity class, host rearranges teams
+
+- **Heavy**: health 120 → 135 (armour bar 5). It is the toughest class again, still slow and big.
+- **Nuke unlock**: a tank cannot fire its Nuke until it has played two of its own turns, so it unlocks on its third.
+  The ammo picker shows it greyed out with "in 2 turns" / "next turn". The server refuses an early Nuke and the bot waits too.
+  `AMMO_UNLOCK` and `ammoLockTurns()` in `shared/src/constants/ammo.ts`, `TankState.turnsTaken`.
+- **Driller**: a shell that blows up underground (after tunnelling) does 25% less damage (`DRILL.undergroundDamage = 0.75`).
+  A Driller shell that hits a tank directly in the air is unchanged.
+- **Gravity replaces the Scout** (100 health, damage 0.9, blast 1.1). Every Gravity blast shoves tanks within reach away from it,
+  up to 130 units, on every map and on top of the map's own knockback: shove enemies off roofs, islands, ledges, into lava or the sea.
+  **Magnet shot ×2**: that shell pulls tanks in toward the blast instead, from three times its blast radius. Teammates are spared.
+  Numbers in `GRAVITY` in `shared/src/constants/classes.ts`; logic in `Match.gravityForce()`. The bot uses Magnet once it has the
+  range, or sooner when its target stands near a drop. New 3D model (coils round the gun, a glowing core in a cage) and Armory picture.
+  The Scout's engine pieces (mines, dash, hit and run) are still in the code but no class uses them now.
+- **Host rearranges teams**: in a team game the host sees "To Red / To Blue" on every player and bot. When the other team is full
+  it says "Swap…": pick who to swap with. "Shuffle teams" deals everyone into fair random teams. Messages `setTeam`
+  (with `playerId` / `swapWith`) and `shuffleTeams`. Moved players have to press Ready again.
+- Server must be redeployed (the protocol changed).

@@ -16,6 +16,12 @@ const flat = (y = 600) => [...Array(WORLD.width + 1)].map(() => y);
 const maxStep = (t: number[]) => t.slice(1).reduce((m, v, i) => Math.max(m, Math.abs(v - t[i]!)), 0);
 const finish = (m: Match) => { for (let i = 0; i < 30 * 40 && m.phase === 'flight'; i += 1) m.tick(1 / 30); };
 const fireGround = (m: Match, ammo: 'standard' | 'nuke' = 'standard') => {
+  if (ammo === 'nuke') {
+    // v1.8: the Nuke unlocks on a tank's third turn.
+    const id = m.current!;
+    for (let k = 0; k < 4; k += 1) m.endTurn(m.current!);
+    expect(m.current).toBe(id);
+  }
   const me = m.peek().tanks.find((t) => t.id === m.current)!;
   m.setAim(me.id, me.facing === 1 ? 60 : 120, 50); // a short lob that lands on open ground
   m.fire(me.id, ammo);

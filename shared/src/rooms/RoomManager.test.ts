@@ -76,6 +76,58 @@ describe('RoomManager', () => {
     expect(h.lastError('c')?.code).toBe('team_full');
   });
 
+  it('v1.8: the host can move players and bots between teams, and swap when a team is full', () => {
+    const h = harness();
+    h.mgr.handle('a', { type: 'create', name: 'A', settings: { mode: 'team', teamSizes: { blue: 2, red: 2 } } });
+    const code = h.room('a').code;
+    h.mgr.handle('b', { type: 'join', code, name: 'B' });
+    h.mgr.handle('a', { type: 'addBot' });
+    const byName = (n: string) => h.room('a').players.find((p) => p.name === n || (n === 'bot' && p.isBot))!;
+    const teamOf = (n: string) => byName(n).team;
+    // B is not the host: it cannot move anyone else.
+    h.mgr.handle('b', { type: 'setTeam', team: teamOf('A') === 'blue' ? 'red' : 'blue', playerId: byName('A').id });
+    expect(h.lastError('b')?.code).toBe('not_host');
+    // The host moves the bot to whichever team has room.
+    const bot = byName('bot');
+    const counts = () => {
+      const ps = h.room('a').players;
+      return { blue: ps.filter((p) => p.team === 'blue').length, red: ps.filter((p) => p.team === 'red').length };
+    };
+    const open = counts().blue < 2 ? 'blue' : 'red';
+    if (bot.team !== open) {
+      h.mgr.handle('a', { type: 'setTeam', team: open, playerId: bot.id });
+      expect(byName('bot').team).toBe(open);
+    }
+    // Fill the teams 2 v 2, then swap B with someone on the other team.
+    h.mgr.handle('a', { type: 'addBot' });
+    expect(counts()).toEqual({ blue: 2, red: 2 });
+    const b = byName('B');
+    const other = b.team === 'blue' ? 'red' : 'blue';
+    const partner = h.room('a').players.find((p) => p.team === other)!;
+    h.mgr.handle('a', { type: 'setTeam', team: other, playerId: b.id });
+    expect(h.lastError('a')?.code).toBe('team_full');
+    h.mgr.handle('a', { type: 'setTeam', team: other, playerId: b.id, swapWith: partner.id });
+    expect(byName('B').team).toBe(other);
+    expect(h.room('a').players.find((p) => p.id === partner.id)!.team).toBe(b.team);
+    expect(counts()).toEqual({ blue: 2, red: 2 });
+  });
+
+  it('v1.8: the host can shuffle teams, keeping them even', () => {
+    const h = harness();
+    h.mgr.handle('a', { type: 'create', name: 'A', settings: { mode: 'team', teamSizes: { blue: 2, red: 2 } } });
+    h.mgr.handle('b', { type: 'join', code: h.room('a').code, name: 'B' });
+    h.mgr.handle('a', { type: 'addBot' });
+    h.mgr.handle('a', { type: 'addBot' });
+    h.mgr.handle('b', { type: 'shuffleTeams' });
+    expect(h.lastError('b')?.code).toBe('not_host');
+    for (let i = 0; i < 5; i += 1) {
+      h.mgr.handle('a', { type: 'shuffleTeams' });
+      const ps = h.room('a').players;
+      expect(ps.filter((p) => p.team === 'blue')).toHaveLength(2);
+      expect(ps.filter((p) => p.team === 'red')).toHaveLength(2);
+    }
+  });
+
   it('only the host can change settings', () => {
     const h = harness();
     h.mgr.handle('a', { type: 'create', name: 'A' });

@@ -13,7 +13,13 @@ export type ClientMessage =
   | { type: 'setRole'; role: PlayerRole }
   | { type: 'leave' }
   | { type: 'setReady'; ready: boolean }
-  | { type: 'setTeam'; team: TeamId }
+  /**
+   * Join a team. v1.8: the host may move anyone (`playerId`, a player or a bot) and, when that team
+   * is full, swap them with someone on it (`swapWith`).
+   */
+  | { type: 'setTeam'; team: TeamId; playerId?: string; swapWith?: string }
+  /** v1.8, host only, lobby of a team game: deal everyone out into fair random teams. */
+  | { type: 'shuffleTeams' }
   | { type: 'updateSettings'; settings: SettingsPatch }
   | { type: 'addBot'; team?: TeamId }
   | { type: 'removeBot'; botId: string }

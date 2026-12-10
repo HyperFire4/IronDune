@@ -1,4 +1,4 @@
-import { AIM, BOT_SKILLS, MAPS, MATCH, PLAYER_AMMO, WORLD, classOf, type AbilityId, type AmmoId } from '../constants';
+import { AIM, BOT_SKILLS, MAPS, MATCH, PLAYER_AMMO, WORLD, ammoLockTurns, classOf, type AbilityId, type AmmoId } from '../constants';
 import { mapGravity, tankHitCenter } from '../gameRules/ballistics';
 import { isVoid, layoutFor, structureAt } from '../gameRules/mapLayout';
 import { surfaceY } from '../gameRules/terrain';
@@ -131,6 +131,16 @@ export class BotBrain {
     this.makePlan(match.peek(), botId, match);
   }
 
+  /** True when there is a gap (sky, water, a pit) close beside x, so a shove could knock a tank in. */
+  private nearDrop(match: Match, x: number): boolean {
+    const t = match.init.terrain;
+    for (const dx of [-220, -140, -70, 70, 140, 220]) {
+      const c = Math.round(Math.min(WORLD.width, Math.max(0, x + dx)));
+      if (isVoid(t[c]!)) return true;
+    }
+    return false;
+  }
+
   /** Class abilities, used the way a sensible player would. */
   private useAbilities(s: MatchSnapshot, me: TankState, botId: string, match: Match): void {
     if (me.bonus) return;
@@ -147,6 +157,8 @@ export class BotBrain {
     // v1.5: a big fire or a quake shell once it has the range.
     if (has('inferno') && (this.attempts >= 1 || dist < 1200) && this.random() < 0.45) use('inferno');
     if (has('quake') && this.attempts >= 1 && this.random() < 0.5) use('quake');
+    // v1.8 Gravity: a magnet shot once it has the range, sooner if the enemy stands near a drop.
+    if (has('magnet') && (this.attempts >= 1 || (target && this.nearDrop(match, target.x))) && this.random() < 0.45) use('magnet');
     // Scouts dash away from an enemy that got too close.
     // Scouts sow a mine where an enemy is likely to come.
     if (has('mine') && target && dist < 900 && this.random() < 0.35) use('mine');
@@ -244,7 +256,7 @@ export class BotBrain {
    * has the range (it has shot at this enemy before) and the enemy is far enough away to be safe.
    */
   private chooseAmmo(me: TankState, target: TankState): AmmoId {
-    const has = (a: AmmoId) => (me.stock?.[a] ?? 0) > 0;
+    const has = (a: AmmoId) => (me.stock?.[a] ?? 0) > 0 && ammoLockTurns(me, a) === 0;
     const left = PLAYER_AMMO.filter((a) => a !== 'standard' && has(a));
     if (left.length === 0) return 'standard';
     const dist = Math.abs(target.x - me.x);

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { AMMO, AMMO_STOCK, PLAYER_AMMO, type AmmoId, type TankState } from '@irondune/shared';
+import { AMMO, AMMO_STOCK, PLAYER_AMMO, ammoLockTurns, type AmmoId, type TankState } from '@irondune/shared';
 import { aimControl, useSelectedAmmo } from '../network/aimControl';
 import { AmmoIcon } from './ammoIcons';
 
@@ -34,6 +34,9 @@ export function AmmoPicker({ me, enabled }: { me: TankState | undefined; enabled
             {PLAYER_AMMO.filter((id) => shown(me, id)).map((id) => {
               const i = PLAYER_AMMO.indexOf(id);
               const n = count(me, id);
+              // v1.8: the Nuke stays locked for your first two turns.
+              const lock = n > 0 ? ammoLockTurns(me, id) : 0;
+              const hint = lock === 1 ? 'Ready next turn' : `Ready in ${lock} turns`;
               return (
                 <button
                   key={id}
@@ -41,8 +44,9 @@ export function AmmoPicker({ me, enabled }: { me: TankState | undefined; enabled
                   role="option"
                   aria-selected={id === selected}
                   className="ammo__chip"
-                  disabled={n <= 0}
-                  title={`${AMMO[id].name}: ${AMMO[id].blurb} (key ${i + 1})`}
+                  data-locked={lock > 0 || undefined}
+                  disabled={n <= 0 || lock > 0}
+                  title={`${AMMO[id].name}: ${lock > 0 ? `${hint}. ` : ''}${AMMO[id].blurb} (key ${i + 1})`}
                   onClick={() => {
                     aimControl.selectAmmo(id);
                     setOpen(false);
@@ -51,6 +55,11 @@ export function AmmoPicker({ me, enabled }: { me: TankState | undefined; enabled
                   <AmmoIcon id={id} />
                   <span className="ammo__name">{AMMO[id].name.replace(' shell', '')}</span>
                   <span className="ammo__count">{label(n)}</span>
+                  {lock > 0 && (
+                    <span className="ammo__lock" aria-label={hint}>
+                      {lock === 1 ? 'next turn' : `in ${lock} turns`}
+                    </span>
+                  )}
                 </button>
               );
             })}

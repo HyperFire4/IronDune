@@ -120,7 +120,7 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     behaviour: { airstrike: { count: 5, spacing: 46, child: 'airbomb' } },
   },
   nuke: {
-    id: 'nuke', name: 'Nuke', blurb: 'Enormous blast. Stand well back.', selectable: true,
+    id: 'nuke', name: 'Nuke', blurb: 'Enormous blast. Stand well back. Unlocks on your third turn.', selectable: true,
     damage: 100, coreRadius: 90, blastRadius: 230,
     crater: { radius: 290, depth: 150 },
     look: { size: 1.6, tint: 0xfff07a },
@@ -257,6 +257,18 @@ export const AMMO_STOCK: Partial<Record<AmmoId, number>> = {
   airstrike: 2,
   nuke: 1,
 };
+
+/**
+ * v1.8: shells a tank cannot fire until it has played this many of its own turns.
+ * The Nuke unlocks on your third turn, so nobody can open a match with one.
+ */
+export const AMMO_UNLOCK: Partial<Record<AmmoId, number>> = {
+  nuke: 2,
+};
+
+/** How many more of its own turns a tank must play before it may fire this ammo (0 = ready now). */
+export const ammoLockTurns = (t: { turnsTaken?: number } | undefined, id: AmmoId): number =>
+  Math.max(0, (AMMO_UNLOCK[id] ?? 0) - (t?.turnsTaken ?? 0));
 
 /** Bouncing: how much speed survives each bounce. */
 export const BOUNCE = { keepVy: 0.55, keepVx: 0.8 } as const;
