@@ -1,4 +1,4 @@
-import { AMMO, TANK_CLASSES, TANK_CLASS_IDS, type AmmoSpec } from '@irondune/shared';
+import { AMMO, DROP_INFO, TANK_CLASSES, TANK_CLASS_IDS, type AmmoSpec, type DropKind } from '@irondune/shared';
 import { AmmoIcon } from './ammoIcons';
 import { getServerUrl } from '../network/config';
 import { updateSettings, useSettings } from '../state/settings';
@@ -147,12 +147,22 @@ export function HowToDialog({ onClose }: { onClose: () => void }) {
           <p className="hint">See every class in full in the Armory on the home screen. The host can turn classes off.</p>
         </section>
         <section className="howto__ch">
-          <h3><span>04</span>Practice and online</h3>
+          <h3><span>04</span>Supply drops</h3>
+          <p className="hint">Every few rounds a crate parachutes in. Drive into it, or hit it with a shell from anywhere, to open it. What is inside is a surprise:</p>
+          <ul className="howto__steps">
+            {(Object.keys(DROP_INFO) as DropKind[]).map((k) => (
+              <li key={k}><b style={{ color: DROP_INFO[k].color }}>{DROP_INFO[k].name}</b> {DROP_INFO[k].blurb}</li>
+            ))}
+          </ul>
+          <p className="hint">The host sets how often crates come (Off, Rare, Normal, Often) in the room rules.</p>
+        </section>
+        <section className="howto__ch">
+          <h3><span>05</span>Practice and online</h3>
           <ul className="howto__steps">
             <li><b>Bot</b> Play vs bot works with no internet at all. Set the bot's skill (Easy, Normal, Hard) in the room rules, add more bots, or play Team vs team.</li>
             <li><b>Rooms</b> Create a room and share the four letter code, or send the invite link. Friends can also watch live.</li>
             <li><b>Clock</b> The host can set a match time limit. When it runs out, every tank loses health together until one is left.</li>
-            <li><b>Drops</b> If your connection drops, the game reconnects by itself and holds your seat for 90 seconds.</li>
+            <li><b>Reconnect</b> If your connection drops, the game reconnects by itself and holds your seat for 90 seconds.</li>
           </ul>
         </section>
       </div>

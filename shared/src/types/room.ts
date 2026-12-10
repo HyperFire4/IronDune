@@ -1,4 +1,5 @@
 import type { TankClassId } from '../constants/classes';
+import type { DropRate } from '../constants/drops';
 
 export type GameMode = 'ffa' | 'team';
 export type TeamId = 'blue' | 'red';
@@ -35,6 +36,8 @@ export interface RoomSettings {
    * server writes the map it picked into `mapId`, so everyone can see which one it is.
    */
   randomMap?: boolean;
+  /** v1.9: how often supply crates parachute in. Missing means off (old saved settings). */
+  drops?: DropRate;
 }
 
 /** A settings change sent by the host. teamSizes may be partial. */

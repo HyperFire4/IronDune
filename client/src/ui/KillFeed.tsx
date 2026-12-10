@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { HAZARD_OWNER, PLAYER_COLORS } from '@irondune/shared';
+import { DROP_INFO, HAZARD_OWNER, PLAYER_COLORS } from '@irondune/shared';
 import { useMatchState } from '../network/matchStore';
 
 interface Entry {
@@ -17,6 +17,7 @@ export function KillFeed() {
   const state = useMatchState();
   const [entries, setEntries] = useState<Entry[]>([]);
   const seen = useRef<number | null>(null);
+  const seenPickup = useRef<number | null>(null);
 
   useEffect(() => {
     if (!state) return;
@@ -27,6 +28,17 @@ export function KillFeed() {
     }
     const names = new Map(state.tanks.map((t) => [t.id, t]));
     const fresh: Entry[] = [];
+    // v1.9: who got what out of a supply crate.
+    if (seenPickup.current === null) seenPickup.current = (state.pickups ?? []).reduce((m, p) => Math.max(m, p.id), 0);
+    for (const p of state.pickups ?? []) {
+      if (p.id <= seenPickup.current) continue;
+      seenPickup.current = p.id;
+      const who = p.by ? names.get(p.by) : undefined;
+      if (!who || p.kind === 'trap') continue; // a trap shows up as its blast
+      const what = p.kind === 'shell' ? (p.ammo === 'nuke' ? 'a Nuke' : `${p.count ?? 2} Airstrikes`)
+        : p.kind === 'repair' ? `a Repair kit (+${p.heal ?? 0})` : `a ${DROP_INFO[p.kind].name}`;
+      fresh.push({ key: 50_000_000 + p.id, text: `${who.name} ${p.shot ? 'shot open' : 'grabbed'} ${what}`, color: DROP_INFO[p.kind].color, kill: false });
+    }
     for (const b of state.blasts) {
       if (b.id <= seen.current) continue;
       seen.current = Math.max(seen.current, b.id);
@@ -43,8 +55,12 @@ export function KillFeed() {
         const who = shooter?.name ?? 'Someone';
         const self = h.id === b.owner;
         let text: string;
+        if (h.blocked) {
+          fresh.push({ key: b.id * 100 + fresh.length, text: `${victim}'s shield blocked the hit`, color: '#8fdcff', kill: false });
+          continue;
+        }
         if (hazard) {
-          const what = b.ammo === 'burn' ? 'The lava' : b.ammo === 'bolt' ? 'Lightning' : 'A lava bomb';
+          const what = b.ammo === 'burn' ? 'The lava' : b.ammo === 'bolt' ? 'Lightning' : b.ammo === 'trap' ? 'A booby-trapped crate' : 'A lava bomb';
           text = h.killed ? (b.ammo === 'burn' ? `${victim} melted in the lava` : `${what} destroyed ${victim}`) : `${what} hit ${victim} for ${h.damage}`;
         } else if (b.ammo === 'fire' && !h.fell) {
           text = h.killed ? `${victim} burned up in ${who}'s fire` : `${victim} burned in ${who}'s fire for ${h.damage}`;

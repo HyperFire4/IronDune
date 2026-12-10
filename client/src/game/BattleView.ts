@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ABILITY_EVENTS, AMMO, HAZARD_OWNER, MAPS, WORLD, classOf, isStanding, mapGravity, playSpan, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
+import { ABILITY_EVENTS, AMMO, DROP_INFO, HAZARD_OWNER, MAPS, WORLD, classOf, isStanding, mapGravity, playSpan, surfaceY, type MatchInit, type MatchSnapshot } from '@irondune/shared';
 import * as sfx from '../audio/sfx';
 import { music } from '../audio/music';
 import { AimOverlay } from '../entities/AimOverlay';
@@ -19,6 +19,7 @@ import { Scenery } from '../terrain/scenery';
 import { Structures } from '../terrain/structures';
 import { Mines } from '../entities/MineView';
 import { FireView } from '../entities/FireView';
+import { Crates } from '../entities/CrateView';
 import { MAP_ART, type MapArt } from '../terrain/mapArt';
 import { makeProps } from '../terrain/props';
 import { Weather } from '../terrain/weather';
@@ -72,6 +73,12 @@ export class BattleView {
   /** v1.5: burning ground left by Flamer shells. */
   private readonly fires: FireView;
   private primedFires = false;
+  /** v1.9: supply crates, and the last crate opening already shown. */
+  private readonly crates: Crates;
+  private primedCrates = false;
+  private lastPickup = 0;
+  /** The camera watches a crate float down for a moment. */
+  private watchCrate: { id: number; until: number } | null = null;
   /** v1.5: Driller shells already heard tunnelling. */
   private readonly drilling = new Set<number>();
   private primedMines = false;
@@ -142,6 +149,8 @@ export class BattleView {
     scene.add(this.mines.group);
     this.fires = new FireView(this.match.terrain, this.effects, quality);
     scene.add(this.fires.group);
+    this.crates = new Crates(host, this.match.terrain, quality.shadows);
+    scene.add(this.crates.group);
 
     this.flashEl = document.createElement('div');
     this.flashEl.className = 'screen-flash';
@@ -287,7 +296,9 @@ export class BattleView {
       this.syncShells(state, dt, time);
       this.syncMines(state);
       this.syncFires(state);
+      this.syncCrates(state);
       this.playBlasts(state);
+      this.playPickups(state);
       this.playMap(state, dt);
       this.playVictory(state);
       const target = this.cameraTarget(state, dt);
@@ -330,6 +341,13 @@ export class BattleView {
       });
       this.labels.update(state.tanks, this.views, state.currentId, this.project, dt);
     }
+    for (const x of this.crates.update(dt, this.project)) {
+      // Touch down: a puff of dust either side and a wooden thud.
+      const y = surfaceY(this.match.terrain, x);
+      this.effects.dust(this.tmp.set(x - 14, -y + 4, 6), -1);
+      this.effects.dust(this.tmp.set(x + 14, -y + 4, 6), 1);
+      if (this.sound) sfx.crateLand(this.at(x, y));
+    }
   }
 
   /**
@@ -354,6 +372,7 @@ export class BattleView {
   private prime(state: MatchSnapshot): void {
     this.primed = true;
     this.lastBlast = state.blasts.reduce((m, b) => Math.max(m, b.id), 0);
+    this.lastPickup = (state.pickups ?? []).reduce((m, p) => Math.max(m, p.id), 0);
   }
 
   /** Ticks for the last five seconds of your own turn. */
@@ -501,6 +520,49 @@ export class BattleView {
     }
   }
 
+  /** v1.9: a crate appears high above the battlefield: call it out and glance at it. */
+  private syncCrates(state: MatchSnapshot): void {
+    const { fresh } = this.crates.sync(state.crates ?? []);
+    if (!this.primedCrates) {
+      this.primedCrates = true;
+      return;
+    }
+    for (const c of fresh) {
+      const y = surfaceY(this.match.terrain, c.x);
+      this.labels.popup(c.x, -y + 60, 'SUPPLY DROP!', '#ffd36a', 26, 2.4);
+      if (this.sound) sfx.supplyDrop(this.at(c.x, y - 300));
+      if (!state.shells.length) this.watchCrate = { id: c.id, until: this.clock + 2.2 };
+    }
+  }
+
+  /** v1.9: a crate opened. Say what was in it, over whoever got it. */
+  private playPickups(state: MatchSnapshot): void {
+    for (const p of state.pickups ?? []) {
+      if (p.id <= this.lastPickup) continue;
+      this.lastPickup = p.id;
+      const info = DROP_INFO[p.kind];
+      if (p.kind === 'trap') {
+        this.labels.popup(p.x, -p.y + 90, info.popup, info.color, 24, 2.2);
+        continue; // the blast itself plays as an explosion
+      }
+      const v = p.by ? this.views.get(p.by) : undefined;
+      if (!v) {
+        this.effects.sparkle(p.x, p.y, '#d9c79a', 30);
+        this.labels.popup(p.x, -p.y + 50, 'CRATE SMASHED', '#d9c79a', 18);
+        continue;
+      }
+      const top = -v.y + 80 * v.size;
+      const text = p.kind === 'repair' ? `+${p.heal ?? 0} REPAIR`
+        : p.kind === 'shell' ? `+${p.count ?? 1} ${p.ammo === 'nuke' ? 'NUKE' : 'AIRSTRIKE'}${(p.count ?? 1) > 1 ? 'S' : ''}`
+        : info.popup;
+      this.effects.sparkle(v.x, v.y, info.color, 70);
+      if (p.shot) this.effects.sparkle(p.x, p.y, info.color, 30);
+      this.labels.popup(v.x, top + 30, text, info.color, p.kind === 'shell' && p.ammo === 'nuke' ? 30 : 24, 2.4);
+      if (this.sound) sfx.pickup(this.at(v.x, v.y));
+      if (!state.shells.length) this.focus = { x: v.x, y: v.y, until: this.clock + 1.1 };
+    }
+  }
+
   /** A class ability was used: a small effect and a word over the tank. */
   private playAbility(b: MatchSnapshot['blasts'][number]): void {
     const v = this.views.get(b.owner);
@@ -565,6 +627,10 @@ export class BattleView {
         for (const h of b.hits) {
           const v = this.views.get(h.id);
           if (!v) continue;
+          if (h.blocked) {
+            this.playBlocked(v);
+            continue;
+          }
           v.hit(h.damage);
           if (h.fell) {
             this.labels.popup(v.x, -v.y + 100, 'THROUGH THE ICE!', '#bfe6ff', 20);
@@ -585,6 +651,10 @@ export class BattleView {
         for (const h of b.hits) {
           const v = this.views.get(h.id);
           if (!v) continue;
+          if (h.blocked) {
+            this.playBlocked(v);
+            continue;
+          }
           v.hit(h.damage);
           this.labels.popup(v.x, -v.y + 90, `-${h.damage}`, '#ff8a3a', 26);
           this.labels.popup(v.x, -v.y + 118, h.killed ? 'BURNED UP' : 'LAVA!', '#ffcf7a', 18);
@@ -610,9 +680,14 @@ export class BattleView {
         }
       }
       this.focus = { x: b.x, y: b.y, until: this.clock + (killed ? 2.3 : 1.7) };
+      if (b.boost) this.labels.popup(b.x, -b.y + 70, 'DOUBLE DAMAGE!', '#ff9a5a', 22);
       for (const h of b.hits) {
         const v = this.views.get(h.id);
         if (!v) continue;
+        if (h.blocked) {
+          this.playBlocked(v);
+          continue;
+        }
         v.hit(h.damage);
         if (this.sound) {
           const p = this.at(v.x, v.y);
@@ -636,6 +711,13 @@ export class BattleView {
         }
       }
     }
+  }
+
+  /** v1.9: a crate shield soaked up a whole hit. */
+  private playBlocked(v: TankView): void {
+    this.effects.sparkle(v.x, v.y, '#8fdcff', 90);
+    this.labels.popup(v.x, -v.y + 96, 'BLOCKED!', '#8fdcff', 28);
+    if (this.sound) sfx.blocked(this.at(v.x, v.y));
   }
 
   /** Map hazards: buildings and bridges, the lava line, eruptions. */
@@ -719,6 +801,11 @@ export class BattleView {
     const flying = state.shells.flatMap((s) => (this.shells.has(s.id) ? [this.shells.get(s.id)!] : []));
     const flight = this.flight.update(this.rig, this.match.terrain, flying, this.clock, dt);
     if (flight) return { ...flight, speed: 5 };
+    if (this.watchCrate && this.clock < this.watchCrate.until) {
+      // Follow the crate down, a little ahead of it so its landing spot is in view.
+      const at = this.crates.heightOf(this.watchCrate.id);
+      if (at) return { x: at.x, y: at.y + 90, speed: 4 };
+    }
     if (this.focus && this.clock < this.focus.until) return { x: this.focus.x, y: this.focus.y, speed: 4 };
     if (state.result) {
       const w = this.winners.length ? this.views.get(this.winners[0]!) : undefined;
@@ -749,6 +836,7 @@ export class BattleView {
     for (const s of this.shells.values()) s.dispose();
     this.mines.dispose();
     this.fires.dispose();
+    this.crates.dispose();
     this.effects.dispose();
     this.clouds.dispose();
     this.weather.dispose();

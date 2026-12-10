@@ -38,7 +38,8 @@ export function dangerRadius(ammo: AmmoId): number {
 export function planShot(
   terrain: readonly number[],
   shooter: TankState,
-  target: TankState,
+  /** A tank, or (v1.9) any point, such as a supply crate. */
+  target: TankState | { x: number; y: number },
   all: readonly TankState[],
   wind: number,
   spare: (t: TankState) => boolean,
@@ -51,7 +52,7 @@ export function planShot(
   const alive = all.filter((t) => t.alive);
   const targets: Target[] = alive.map((t) => tankTarget(terrain, t));
   const shooterIdx = alive.findIndex((t) => t.id === shooter.id);
-  const goal = targets[alive.findIndex((t) => t.id === target.id)]!;
+  const goal = 'id' in target ? targets[alive.findIndex((t) => t.id === target.id)]! : { x: target.x, y: target.y };
   const spared = alive.map((t) => spare(t));
 
   const cls = classOf(shooter);

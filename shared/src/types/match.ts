@@ -1,5 +1,6 @@
 import type { AmmoId } from '../constants/ammo';
 import type { AbilityId, TankClassId } from '../constants/classes';
+import type { DropKind } from '../constants/drops';
 import type { MapId, TeamId } from './room';
 
 export interface TankState {
@@ -39,6 +40,46 @@ export interface TankState {
   retreat: boolean;
   /** v1.8: how many of its own turns this tank has finished. Some ammo (the Nuke) unlocks later. */
   turnsTaken: number;
+  /** v1.9: what this tank got out of supply crates and has not used yet. */
+  perks?: TankPerks;
+}
+
+/** v1.9 supply crate bonuses waiting to be used. */
+export interface TankPerks {
+  /** Shield: the next hit does no damage at all. */
+  block?: boolean;
+  /** Double damage on the next shot. */
+  power?: boolean;
+  /** Double fuel on the next turn. */
+  fuel?: boolean;
+}
+
+/** v1.9: a supply crate, floating down or sitting on the ground. Its contents stay secret. */
+export interface CrateState {
+  id: number;
+  x: number;
+  /** Ground under it (world y, down is positive). */
+  y: number;
+  /** Seconds until it lands (0 = on the ground). */
+  landsIn: number;
+}
+
+/** v1.9: a crate was opened (or smashed). Kept in snapshots for a moment, like blasts. */
+export interface PickupEvent {
+  id: number;
+  crateId: number;
+  x: number;
+  y: number;
+  kind: DropKind;
+  /** The tank that got it, or null when nobody did (a hazard smashed it). */
+  by: string | null;
+  /** Opened by a shell rather than by driving into it. */
+  shot?: boolean;
+  /** Rare shell: what was inside, and how many. */
+  ammo?: AmmoId;
+  count?: number;
+  /** Repair kit: health actually given back. */
+  heal?: number;
 }
 
 /** A Scout mine on the ground. It blows up when an enemy tank drives onto it. */
@@ -103,6 +144,8 @@ export interface BlastHit {
   killed: boolean;
   /** The tank fell off the world (into the sky or the river). */
   fell?: boolean;
+  /** v1.9: a crate shield stopped this hit completely (damage is 0). */
+  blocked?: boolean;
 }
 
 /** An explosion that already happened. Clients dedupe by id. */
@@ -120,6 +163,8 @@ export interface BlastEvent {
   heal?: number;
   /** v1.8 Gravity: the blast shoved tanks away ('push') or pulled them in ('pull'). */
   force?: 'push' | 'pull';
+  /** v1.9: fired with a Double damage crate. */
+  boost?: boolean;
 }
 
 /** What one player did over the match. Damage figures are the hit points actually taken off. */
@@ -177,6 +222,9 @@ export interface MatchSnapshot {
   clock?: number | null;
   /** v1.5: burning ground (Flamer). */
   fires?: FireState[];
+  /** v1.9: supply crates on the field, and crates just opened. */
+  crates?: CrateState[];
+  pickups?: PickupEvent[];
 }
 
 /** Sent once per match (and to late-joining spectators). Terrain is the heavy part. */

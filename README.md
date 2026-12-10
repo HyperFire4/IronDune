@@ -2,7 +2,7 @@
 
 A browser artillery game: turn-based tank battles on destructible 2D terrain, Free-for-All or Team vs Team. Original art, rules and code, inspired by the genre.
 
-> **Version 1.8**. Balance changes and a new class: Heavy has 135 health, the Nuke unlocks on your third turn, Driller shells that go off underground hit 25% softer, and the Scout is replaced by **Gravity**, whose blasts shove tanks hard and whose Magnet shots pull them in. Hosts can now rearrange teams (move, swap or shuffle players and bots). Version 1.7: new Gunsight logo and app icons, a cleaner steel look with no camo, a hangar-style lobby that shows your tank big, and detailed new pictures of every tank class. Version 1.6: a complete redesign of every screen outside the battle: a gritty military look (gunmetal steel and stencil type), a new home screen with a dog tag, ranks and an Armory of all classes and battlefields, a briefing-room lobby, a field manual, a personnel-file service record and a stamped victory screen. The in-match HUD is unchanged. Version 1.5: Flamer and Driller classes, Arctic Base and City Rooftops, a Random map. Version 1.4: optional match time limit with an overtime health drain. Version 1.3: maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
+> **Version 1.9**. Supply drops: every few rounds a crate parachutes in; drive into it or shoot it open for a repair kit, a shield, a fuel can, a Nuke or 2 Airstrikes, double damage... or a booby trap. The host sets how often (Off, Rare, Normal, Often). Version 1.8: balance changes and a new class: Heavy has 135 health, the Nuke unlocks on your third turn, Driller shells that go off underground hit 25% softer, and the Scout is replaced by **Gravity**, whose blasts shove tanks hard and whose Magnet shots pull them in. Hosts can now rearrange teams (move, swap or shuffle players and bots). Version 1.7: new Gunsight logo and app icons, a cleaner steel look with no camo, a hangar-style lobby that shows your tank big, and detailed new pictures of every tank class. Version 1.6: a complete redesign of every screen outside the battle: a gritty military look (gunmetal steel and stencil type), a new home screen with a dog tag, ranks and an Armory of all classes and battlefields, a briefing-room lobby, a field manual, a personnel-file service record and a stamped victory screen. The in-match HUD is unchanged. Version 1.5: Flamer and Driller classes, Arctic Base and City Rooftops, a Random map. Version 1.4: optional match time limit with an overtime health drain. Version 1.3: maps 50% wider (new ground behind each spawn), Sky Islands with no border, sharper tank models, a polished phone HUD and a match menu that scrolls on phones. Built on version 1.2: six rebalanced tank classes with their own 3D models and abilities, eleven battlefields in 3D (four fun maps with full backgrounds), seven shells plus two Artillery-only shells, a tidier see-through phone HUD, online rooms with spectators and reconnect, a bot with three skill levels that plays every class, a first-match tutorial, your own service record, procedural music and sound, and an installable app that plays against the bot with no internet.
 
 ## Run it
 ```bash
@@ -407,3 +407,23 @@ redesigned; the in-match HUD (desktop and the see-through phone HUD) keeps its v
   it says "Swap…": pick who to swap with. "Shuffle teams" deals everyone into fair random teams. Messages `setTeam`
   (with `playerId` / `swapWith`) and `shuffleTeams`. Moved players have to press Ready again.
 - Server must be redeployed (the protocol changed).
+
+## Version 1.9: supply drops
+
+- **Crates**: every few rounds a supply crate parachutes onto the battlefield (half the time within a turn's drive of a tank,
+  otherwise somewhere near the fight). It is an olive crate with a white cross, an orange and white parachute, a blinking
+  beacon and a yellow "SUPPLY" tag over it so it is easy to spot on a phone. The camera follows it down.
+- **Opening**: drive into it, or hit it with a shell from anywhere (the shooter gets what is inside). A crate can be shot out
+  of the air. Lava bombs and lightning just smash crates. A crate over a gap, or in lava, is lost.
+- **Contents** (a surprise until it opens; weights in `DROP_WEIGHTS`):
+  Repair kit +30 health · Shield: the next hit does no damage at all · Fuel can: double fuel next turn ·
+  Rare shell: either 1 Nuke or 2 Airstrikes (the Nuke still cannot be fired before your third turn) ·
+  Double damage on your next shot · Booby trap: it blows up (shoot one next to an enemy and the blast is yours).
+- **Host setting** "Supply drops": Off, Rare (every 3 rounds), Normal (every 2, the default), Often (every round). At most 3 crates at once.
+- Bonuses show over the tank ("SHIELD", "2× DMG", "FUEL ×2") and in your HUD; the kill feed says who grabbed what.
+- **Bot**: drives to a crate it can reach with its fuel (always when hurt), and now and then shoots a far crate open.
+- Code: `shared/src/constants/drops.ts` (all numbers), `shared/src/match/supplyDrops.ts` (where and when crates land),
+  hooks in `Match.ts` (`openCrate`, `grabCrates`, crate shield in `hurt`, double damage in `explode`), bot `crateRoute` / `crateShot`,
+  `client/src/entities/CrateView.ts`, sounds in `audio/sfx.ts`. Tests: `shared/src/match/Drops.test.ts`.
+- Server must be redeployed (the protocol changed).
+

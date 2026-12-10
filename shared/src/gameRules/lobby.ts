@@ -1,5 +1,5 @@
 import {
-  DEFAULT_PLAYER_NAME, DEFAULT_SETTINGS, LIMITS, MAP_IDS, NAME_MAX_LENGTH, TEAM_IDS, TEAM_LABEL,
+  DEFAULT_PLAYER_NAME, DEFAULT_SETTINGS, LIMITS, isDropRate, MAP_IDS, NAME_MAX_LENGTH, TEAM_IDS, TEAM_LABEL,
 } from '../constants';
 import type {
   PlayerInfo, RoomSettings, RoomSnapshot, SettingsPatch, TeamId,
@@ -58,6 +58,7 @@ export function sanitizeSettingsPatch(raw: unknown): SettingsPatch {
   if (typeof r.wind === 'boolean') out.wind = r.wind;
   if (typeof r.classes === 'boolean') out.classes = r.classes;
   if (typeof r.randomMap === 'boolean') out.randomMap = r.randomMap;
+  if (isDropRate(r.drops)) out.drops = r.drops;
   if (r.botSkill === 'easy' || r.botSkill === 'normal' || r.botSkill === 'hard') out.botSkill = r.botSkill;
   return out;
 }

@@ -1,5 +1,5 @@
 import {
-  AMMO_PRESETS, LIMITS, MAPS, MAP_IDS, TEAM_IDS, TEAM_LABEL,
+  AMMO_PRESETS, DROP_RATES, DROP_RATE_IDS, LIMITS, MAPS, MAP_IDS, TEAM_IDS, TEAM_LABEL,
   type ClientMessage, type RoomSettings, type SettingsPatch,
 } from '@irondune/shared';
 import { Segmented, Stepper, Toggle } from './controls';
@@ -73,6 +73,17 @@ export function RulesPanel({ settings: s, editable, send }: Props) {
         <Segmented label="Starting ammunition" value={s.ammoPreset} disabled={off} onChange={(ammoPreset) => set({ ammoPreset })}
           options={(Object.keys(AMMO_PRESETS) as (keyof typeof AMMO_PRESETS)[]).map((k) => ({ value: k, label: AMMO_PRESETS[k].name }))} />
         <p className="hint" style={{ marginTop: 6 }}>{AMMO_PRESETS[s.ammoPreset].blurb}</p>
+      </div>
+
+      <div className="rule">
+        <span className="rule__label">Supply drops</span>
+        <Segmented label="Supply drops" value={s.drops ?? 'off'} disabled={off} onChange={(drops) => set({ drops })}
+          options={DROP_RATE_IDS.map((id) => ({ value: id, label: DROP_RATES[id].name }))} />
+        <p className="hint" style={{ marginTop: 6 }}>
+          {(s.drops ?? 'off') === 'off'
+            ? 'Off: no crates.'
+            : `A crate parachutes in every ${DROP_RATES[s.drops!].rounds === 1 ? 'round' : `${DROP_RATES[s.drops!].rounds} rounds`}. Drive into it or shoot it: repair, shield, fuel, a Nuke or 2 Airstrikes, double damage... or a booby trap.`}
+        </p>
       </div>
 
       <div className="rule">

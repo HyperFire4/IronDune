@@ -29,6 +29,8 @@ export type AmmoId =
   | 'overtime'
   // v1.5: Flamer fire burning a tank, and ice melting under it
   | 'fire'
+  // v1.9: a booby-trapped supply crate going off
+  | 'trap'
   // Phase 11: the Rocket's guided missile, and tank abilities (shown as events, never fired)
   | 'missile'
   | 'wall'
@@ -204,6 +206,12 @@ export const AMMO: Record<AmmoId, AmmoSpec> = {
     damage: 0, coreRadius: 0, blastRadius: 0,
     crater: { radius: 0, depth: 0 },
     look: { size: 0, tint: 0xff7a1a },
+  },
+  trap: {
+    id: 'trap', name: 'Booby trap', blurb: '', selectable: false,
+    damage: 24, coreRadius: 20, blastRadius: 66,
+    crater: { radius: 50, depth: 22 },
+    look: { size: 0.8, tint: 0xff5a3a },
   },
   missile: {
     id: 'missile', name: 'Guided missile', blurb: '', selectable: false,

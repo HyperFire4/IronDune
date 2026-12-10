@@ -443,6 +443,48 @@ export function drain(): void {
   tone(o.ctx, o.node, 'sawtooth', 160, 120, o.t, 0.25, 0.18);
 }
 
+// ------------------------------------------------------------------ v1.9 supply drops
+
+/** A crate is dropped: a far-off plane drone and the snap of a parachute opening. */
+export function supplyDrop(place: Place): void {
+  const o = out(place, 0.8, 0.35);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  tone(ctx, node, 'sawtooth', 92, 84, t, 1.2, 0.08, 0.3);
+  tone(ctx, node, 'sawtooth', 138, 126, t, 1.2, 0.05, 0.3);
+  burst(ctx, node, t + 0.55, 0.12, 0.6, 'bandpass', 900, 500, 1.2); // whump of the canopy
+}
+
+/** A crate lands: a dull wooden thud. */
+export function crateLand(place: Place): void {
+  if (!allow('crateLand', 120)) return;
+  const o = out(place, 0.9, 0.15);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  tone(ctx, node, 'sine', 140, 60, t, 0.18, 0.6, 0.002);
+  burst(ctx, node, t, 0.12, 0.5, 'lowpass', 700, 200, 0.7, true);
+}
+
+/** Something good came out of a crate: a bright rising chime. */
+export function pickup(place: Place): void {
+  if (!allow('pickup', 100)) return;
+  const o = out(place, 1, 0.3);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  burst(ctx, node, t, 0.06, 0.4, 'bandpass', 1400, 800, 2); // the lid
+  [660, 880, 1320].forEach((f, i) => tone(ctx, node, 'triangle', f, f, t + 0.06 + i * 0.07, 0.22, 0.3));
+}
+
+/** A crate shield stops a hit: a ringing clang. */
+export function blocked(place: Place): void {
+  const o = out(place, 1, 0.3);
+  if (!o) return;
+  const { ctx, node, t } = o;
+  tone(ctx, node, 'triangle', 1250, 1150, t, 0.5, 0.35, 0.002);
+  tone(ctx, node, 'sine', 2480, 2300, t, 0.35, 0.15, 0.002);
+  burst(ctx, node, t, 0.05, 0.4, 'highpass', 3000, 2000, 0.6);
+}
+
 /** Changing shell type. */
 export function select(): void {
   if (!allow('select', 40)) return;

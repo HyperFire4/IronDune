@@ -237,7 +237,14 @@ export function Hud() {
       <section className="plate hud__vitals" aria-label={mine ? 'Your tank' : 'Watching'}>
         <p className="hud__sub">{mine ? `Your tank${mine.cls && mine.cls !== 'standard' ? ` · ${TANK_CLASSES[mine.cls].name}` : ''}` : `Watching ${current?.name ?? ''}`}</p>
         {shown && <Meter label="Health" value={shown.hp} max={shown.maxHp} tone="hp" />}
-        {shown && <Meter label="Fuel" value={shown.fuel} max={state.maxFuel} tone="fuel" />}
+        {shown && <Meter label="Fuel" value={shown.fuel} max={Math.max(state.maxFuel, shown.fuelMax ?? 0)} tone="fuel" />}
+        {shown && (shown.perks?.block || shown.perks?.power || shown.perks?.fuel) && (
+          <div className="perks" aria-label="Crate bonuses">
+            {shown.perks?.block && <span data-k="block" title="Blocks the next hit completely">Shield</span>}
+            {shown.perks?.power && <span data-k="power" title="Your next shot hits twice as hard">2× damage</span>}
+            {shown.perks?.fuel && <span data-k="fuel" title="Double fuel next turn">Fuel ×2 next turn</span>}
+          </div>
+        )}
       </section>
 
       <div className="hud__actions">

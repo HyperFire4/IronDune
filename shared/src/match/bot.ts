@@ -1,4 +1,4 @@
-import { AIM, BOT_SKILLS, MAPS, MATCH, PLAYER_AMMO, WORLD, ammoLockTurns, classOf, type AbilityId, type AmmoId } from '../constants';
+import { AIM, BOT_SKILLS, DROPS, MAPS, MATCH, PLAYER_AMMO, WORLD, ammoLockTurns, classOf, type AbilityId, type AmmoId } from '../constants';
 import { mapGravity, tankHitCenter } from '../gameRules/ballistics';
 import { isVoid, layoutFor, structureAt } from '../gameRules/mapLayout';
 import { surfaceY } from '../gameRules/terrain';
@@ -109,6 +109,14 @@ export class BotBrain {
       this.stage = 'drive';
       return;
     }
+    // v1.9: a supply crate within reach is worth the drive, more so when hurt.
+    const crate = this.crateRoute(s, me, match);
+    if (crate) {
+      this.dir = crate.dir;
+      this.driveFor = crate.dist / (MATCH.moveSpeed * classOf(me).speed);
+      this.stage = 'drive';
+      return;
+    }
     // v1.3 maps are wider: an enemy hiding far back may be out of reach, so close in first.
     // v1.5: the short-range Flamer has to get much closer.
     const cls = classOf(me);
@@ -129,6 +137,56 @@ export class BotBrain {
     this.useAbilities(s, me, botId, match);
     this.stage = 'aim';
     this.makePlan(match.peek(), botId, match);
+  }
+
+  /**
+   * v1.9: the nearest landed (or landing) crate it can drive to with the fuel it has, with no gap,
+   * lava or enemy fire on the way. It always goes when hurt; otherwise often (a hard bot more often).
+   */
+  private crateRoute(s: MatchSnapshot, me: TankState, match: Match): { dir: -1 | 1; dist: number } | null {
+    const crates = s.crates ?? [];
+    if (crates.length === 0 || me.bonus || me.fuel < 20) return null;
+    const terrain = match.init.terrain;
+    const hot = (x: number) => s.lava !== null && surfaceY(terrain, x) > s.lava - 6;
+    const range = me.fuel * 0.85;
+    const options = crates
+      .filter((c) => c.landsIn < 2.2)
+      .map((c) => ({ c, d: Math.abs(c.x - me.x) }))
+      .filter(({ c, d }) => {
+        if (d > range || d < 4) return false;
+        const dir = Math.sign(c.x - me.x);
+        for (let x = me.x; Math.abs(x - me.x) <= d; x += dir * 8) {
+          const i = Math.round(Math.min(WORLD.width, Math.max(0, x)));
+          if (isVoid(terrain[i]!) || hot(x)) return false;
+          // Another tank parked in the way: it cannot drive through.
+          if (s.tanks.some((t) => t.alive && t.id !== me.id && Math.abs(t.x - x) < MATCH.tankSpacing * 0.6)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.d - b.d);
+    const best = options[0];
+    if (!best) return null;
+    const hurt = me.hp < me.maxHp * 0.6;
+    const keen = this.skill === 'hard' ? 0.9 : this.skill === 'easy' ? 0.45 : 0.7;
+    if (!hurt && this.random() > keen) return null;
+    return { dir: best.c.x > me.x ? 1 : -1, dist: best.d + 20 };
+  }
+
+  /**
+   * v1.9: a landed crate worth a shot this turn. Not one so close a blast would hurt the bot, and
+   * not often: a turn spent on a crate is a turn not spent on the enemy. A crate right beside the
+   * enemy is never picked this way (shooting the enemy opens it anyway).
+   */
+  private crateShot(s: MatchSnapshot, me: TankState, target: TankState): { x: number; y: number } | null {
+    if (me.bonus || me.armed) return null;
+    const crates = (s.crates ?? []).filter((c) => c.landsIn <= 0)
+      .filter((c) => Math.abs(c.x - me.x) > 220 && Math.abs(c.x - me.x) < 2400 && Math.abs(c.x - target.x) > 160);
+    if (crates.length === 0) return null;
+    const hurt = me.hp < me.maxHp * 0.5;
+    const chance = (this.skill === 'easy' ? 0.15 : this.skill === 'hard' ? 0.3 : 0.25) + (hurt ? 0.2 : 0);
+    if (this.random() > chance) return null;
+    const c = crates.reduce((a, b) => (Math.abs(a.x - me.x) <= Math.abs(b.x - me.x) ? a : b));
+    return { x: c.x, y: c.y };
   }
 
   /** True when there is a gap (sky, water, a pit) close beside x, so a shove could knock a tank in. */
@@ -211,6 +269,22 @@ export class BotBrain {
       return;
     }
     const spare = (t: TankState) => t.id === me.id || (me.team !== null && t.team === me.team);
+    // v1.9: now and then it shoots a supply crate open instead (it cannot drive to it).
+    const crate = this.crateShot(s, me, target);
+    if (crate) {
+      this.ammo = 'standard';
+      const wind = s.wind * (1 + this.noise() * this.tune.windMisread);
+      const aimAt = { x: crate.x, y: crate.y - DROPS.size / 2 };
+      const ideal = planShot(match.init.terrain, me, aimAt, s.tanks, wind, spare, 'standard', mapGravity(match.init.mapId));
+      const k = Math.max(this.tune.errorFloor, 0.6);
+      this.plan = {
+        angle: Math.min(AIM.maxAngle, Math.max(AIM.minAngle, ideal.angle + this.noise() * this.tune.angleError * k)),
+        power: Math.min(AIM.maxPower, Math.max(AIM.minPower, ideal.power + this.noise() * this.tune.powerError * k)),
+        score: ideal.score,
+        impact: ideal.impact,
+      };
+      return;
+    }
     this.ammo = this.chooseAmmo(me, target);
     // It reads the wind like a person would: roughly, not exactly.
     const wind = s.wind * (1 + this.noise() * this.tune.windMisread);

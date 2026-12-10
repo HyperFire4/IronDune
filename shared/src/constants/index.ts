@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   classes: true,
   timeLimit: 0,
   randomMap: false,
+  drops: 'normal',
 };
 
 export const BOT_NAMES = [
@@ -59,3 +60,4 @@ export * from './match';
 export * from './maps';
 export * from './ammo';
 export * from './classes';
+export * from './drops';

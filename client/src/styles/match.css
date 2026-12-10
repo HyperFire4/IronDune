@@ -536,3 +536,22 @@
 .banner--clock { --tone: #ff5a3a; top: 18%; animation: banner 2.6s ease-out forwards; gap: 6px; }
 .banner--clock span { color: #ffe1d8; }
 .banner--clock small { font-size: clamp(15px, 2vw, 20px); color: #ffe1d8; background: rgba(18,21,15,0.82); padding: 4px 14px; }
+
+/* v1.9 supply drops: tags over crates, and crate bonuses over tanks and in the HUD. */
+.crate-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.crate-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.crate-tag span { position: absolute; left: 0; bottom: 10px; transform: translateX(-50%); padding: 2px 7px 1px; font-family: 'Saira Stencil One', 'Barlow Condensed', sans-serif; font-size: 14px; letter-spacing: 0.06em; color: #1d2110; background: #f2b632; border: 2px solid #1d2110; border-radius: 3px; white-space: nowrap; box-shadow: 0 2px 4px rgba(0,0,0,0.45); }
+.crate-tag i { position: absolute; left: -7px; bottom: 0; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 10px solid #f2b632; filter: drop-shadow(0 1px 0 #1d2110); animation: tag-bob 1.05s ease-in-out infinite; }
+.wtag__perks { left: 0; bottom: 34px; transform: translateX(-50%); display: flex; gap: 3px; white-space: nowrap; }
+.wtag__perks b { font: 700 11px/1 'Barlow Condensed', sans-serif; letter-spacing: 0.04em; padding: 2px 4px 1px; border-radius: 2px; color: #12150f; }
+.wtag__perks b[data-k='block'] { background: #8fdcff; }
+.wtag__perks b[data-k='power'] { background: #ff9a5a; }
+.wtag__perks b[data-k='fuel'] { background: #ffd36a; }
+.wtag[data-current='true'] .wtag__perks { bottom: 56px; }
+.perks { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.perks span { font: 700 13px/1 'Barlow Condensed', sans-serif; letter-spacing: 0.04em; padding: 3px 6px 2px; border-radius: 2px; color: #12150f; }
+.perks span[data-k='block'] { background: #8fdcff; }
+.perks span[data-k='power'] { background: #ff9a5a; }
+.perks span[data-k='fuel'] { background: #ffd36a; }
+.hud--touch .perks { justify-content: center; margin-top: 0; }
+.hud--touch .perks span { font-size: 11px; padding: 2px 5px 1px; }

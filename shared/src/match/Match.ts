@@ -1,5 +1,5 @@
 import {
-  ABILITIES, ABILITY, AIM, AIRSTRIKE, DRILL, FIRE, GRAVITY, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
+  ABILITIES, ABILITY, AIM, AIRSTRIKE, DRILL, DROPS, FIRE, GRAVITY, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
   TANK_CLASSES, WORLD, ammoLockTurns, classOf, isPlayerAmmo,
   type AbilityId, type AmmoId, type AmmoSpec, type MapRules, type TankClassId,
 } from '../constants';
@@ -10,6 +10,7 @@ import {
 import { carveCrater, digRules, wreckStructure } from '../gameRules/craters';
 import { isStanding, isVoid, layoutFor, structureAt, type Structure } from '../gameRules/mapLayout';
 import { TurnQueue } from '../gameRules/turns';
+import { SupplyDrops, type Crate } from './supplyDrops';
 import { generateTerrain, mapWind, spawnPositions, surfaceAngle, surfaceSlope, surfaceY } from '../gameRules/terrain';
 import type {
   BlastEvent, BlastHit, Crater, FireState, MatchInit, MatchPhase, MatchResult, MatchSnapshot, MineState, PlayerStats, RoomSettings, ShellState,
@@ -112,6 +113,10 @@ export class Match {
   /** v1.5: burning ground (Flamer). */
   private fires: Fire[] = [];
   private nextFireId = 1;
+  /** v1.9: supply crates. */
+  private readonly drops: SupplyDrops;
+  /** v1.9: the tank whose shot in the air hits double (a Double damage crate). */
+  private boosted: string | null = null;
 
   constructor(
     players: readonly MatchPlayer[],
@@ -124,6 +129,7 @@ export class Match {
     this.structures = layoutFor(settings.mapId).structures;
     this.structureHp = this.structures.map((st) => st.hp);
     this.lavaY = this.rules.lava?.startY ?? null;
+    this.drops = new SupplyDrops(settings.drops, this.terrain, settings.mapId, this.random);
     this.init = {
       matchId: (nextMatchId += 1),
       mapId: settings.mapId,
@@ -167,6 +173,7 @@ export class Match {
         bonus: false,
         retreat: false,
         turnsTaken: 0,
+        perks: {},
         alive: true,
         moving: false,
         aim: facing === 1 ? AIM.startAngle : 180 - AIM.startAngle,
@@ -221,6 +228,12 @@ export class Match {
     }
     t.move = 0;
     t.moving = false;
+    // v1.9: a Double damage crate powers up this one shot (every piece of it).
+    this.boosted = null;
+    if (t.perks?.power) {
+      t.perks.power = false;
+      this.boosted = t.id;
+    }
     this.stats.get(t.id)!.shots += 1;
     this.shooter = t.id;
     this.shotHit = false;
@@ -359,6 +372,10 @@ export class Match {
   tick(dt: number): boolean {
     if (this.stage !== 'over') this.elapsed += dt;
     let changed = this.ageBlasts(dt);
+    if (this.drops.enabled && this.stage !== 'over') {
+      if (this.drops.tick(dt)) changed = true;
+      this.drops.settle((x) => this.inLava(x));
+    }
     if (this.clock !== null && this.clock > 0 && this.stage !== 'over') {
       const before = Math.ceil(this.clock);
       this.clock = Math.max(0, this.clock - dt);
@@ -388,8 +405,9 @@ export class Match {
           const lava = this.rules.lava;
           if (lava) this.lavaY = Math.max(lava.topY, (this.lavaY ?? lava.startY) - lava.rise);
         }
-        // Knockback or a crater may have rolled a tank onto a mine.
+        // Knockback or a crater may have rolled a tank onto a mine, or onto a crate.
         this.checkMines();
+        this.grabCrates();
         const over = this.checkOver();
         if (!over && this.timeUp) this.startOvertime();
         else if (!over) {
@@ -447,11 +465,14 @@ export class Match {
       mines: this.mines.map((m) => ({ ...m })),
       clock: this.clock === null ? null : Math.round(this.clock * 10) / 10,
       fires: this.fires.map(({ burn: _burn, ...f }) => ({ ...f })),
+      crates: this.drops.viewCrates(),
+      pickups: this.drops.viewPickups(),
       result: this.result,
       tanks: [...this.tanks.values()].map(({ move: _move, ...t }) => ({
         ...t,
         stock: { ...t.stock },
         abilities: { ...t.abilities },
+        perks: { ...t.perks },
         // Overtime drains health smoothly, so it can be fractional. Never show a live tank at 0.
         hp: Math.ceil(t.hp * 10) / 10,
         x: Math.round(t.x * 100) / 100,
@@ -478,6 +499,13 @@ export class Match {
       if (cur.move !== 0 && cur.fuel > 0) this.drive(cur, dt);
       if (cur.moving || was) changed = true;
       if (cur.moving && this.checkMines()) {
+        this.afterMine();
+        return true;
+      }
+      // v1.9: drove into a supply crate.
+      const crate = cur.moving ? this.drops.touching(cur) : undefined;
+      if (crate) {
+        this.openCrate(crate, cur, false, cur.id);
         this.afterMine();
         return true;
       }
@@ -568,6 +596,7 @@ export class Match {
         if (st) st.hits += 1;
       }
       this.shotHit = false;
+      this.boosted = null;
     }
   }
 
@@ -616,6 +645,8 @@ export class Match {
     let ammo = this.ownerAmmo(owner, AMMO[ammoId]);
     // v1.8: a Driller shell that goes off underground hits about a quarter softer.
     if (underground) ammo = { ...ammo, damage: Math.round(ammo.damage * DRILL.undergroundDamage) };
+    const boost = this.boosted !== null && owner === this.boosted && ammoId !== 'trap' && ammo.damage > 0;
+    if (boost) ammo = { ...ammo, damage: Math.round(ammo.damage * DROPS.damageBoost) };
     if (quake) {
       ammo = {
         ...ammo,
@@ -660,7 +691,68 @@ export class Match {
       crater,
       age: 0,
       ...(force ? { force } : {}),
+      ...(boost ? { boost: true } : {}),
     });
+    // v1.9: a blast that reaches a supply crate opens it, for whoever fired (a hazard just smashes it).
+    if (ammo.damage > 0) {
+      for (const c of this.drops.inBlast(x, y, ammo.blastRadius)) {
+        if (!this.drops.crates.includes(c)) continue; // a trap going off a moment ago took it already
+        this.openCrate(c, owner === HAZARD_OWNER ? undefined : this.tanks.get(owner), true, owner);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------- v1.9 supply drops
+
+  /** Tanks sitting on a landed crate (shoved there, or it came down next to them) open it. */
+  private grabCrates(): void {
+    for (const t of this.tanks.values()) {
+      const c = this.drops.touching(t);
+      if (c) this.openCrate(c, t, false, t.id);
+    }
+  }
+
+  /**
+   * Opens a crate for tank `t` (undefined: nobody gets it, it is just smashed). A booby trap
+   * blows up where it is: driven into, it is the map's doing; shot, the shooter owns the blast.
+   */
+  private openCrate(c: Crate, t: Tank | undefined, shot: boolean, owner: string): void {
+    const shotFlag = shot ? { shot: true } : {};
+    if (c.kind === 'trap') {
+      const at = this.drops.centre(c);
+      this.drops.open(c, { by: t?.id ?? null, ...shotFlag });
+      this.explode(c.x, Math.min(at.y + DROPS.size / 2 - 6, walkY(this.terrain, c.x) - 6), shot ? owner : HAZARD_OWNER, 'trap');
+      return;
+    }
+    if (!t?.alive) {
+      this.drops.open(c, { by: null, ...shotFlag });
+      return;
+    }
+    const perks = (t.perks ??= {});
+    switch (c.kind) {
+      case 'repair': {
+        const heal = Math.min(DROPS.repairHp, t.maxHp - t.hp);
+        t.hp += heal;
+        this.drops.open(c, { by: t.id, heal: Math.round(heal), ...shotFlag });
+        return;
+      }
+      case 'shell': {
+        const { ammo, count } = this.drops.rollShell();
+        t.stock[ammo] = (t.stock[ammo] ?? 0) + count;
+        this.drops.open(c, { by: t.id, ammo, count, ...shotFlag });
+        return;
+      }
+      case 'shield':
+        perks.block = true;
+        break;
+      case 'fuel':
+        perks.fuel = true;
+        break;
+      case 'power':
+        perks.power = true;
+        break;
+    }
+    this.drops.open(c, { by: t.id, ...shotFlag });
   }
 
   /**
@@ -714,6 +806,12 @@ export class Match {
     const ownerTank = this.tanks.get(owner);
     const teammate = t.id !== owner && t.team !== null && t.team === ownerTank?.team;
     if (teammate && !MATCH.friendlyFire && !fell) return 0;
+    // v1.9 crate shield: the next hit does nothing at all (not falls, not the overtime drain).
+    if (t.perks?.block && !fell && amount > 0 && this.stage !== 'overtime') {
+      t.perks.block = false;
+      if (!hits.some((h) => h.id === t.id)) hits.push({ id: t.id, damage: 0, killed: false, blocked: true });
+      return 0;
+    }
     if (t.shield && !fell) amount = Math.max(1, Math.round(amount * ABILITY.shieldTakes));
     const damage = Math.min(amount, t.hp); // never more than the hit points that were left
     if (damage <= 0) return 0;
@@ -884,6 +982,7 @@ export class Match {
     this.currentId = null;
     this.timeLeft = null;
     this.shells = [];
+    this.drops.clear();
     for (const t of this.tanks.values()) {
       t.move = 0;
       t.moving = false;
@@ -914,7 +1013,9 @@ export class Match {
       t.armed = null;
       t.bonus = false;
       t.retreat = false;
+      t.perks = {};
     }
+    this.drops.clear();
   }
 
   /**
@@ -973,7 +1074,9 @@ export class Match {
     this.turnsSinceEruption += 1;
     if (next) {
       const t = this.tanks.get(next.id)!;
-      t.fuel = t.fuelMax;
+      // v1.9: a Fuel can crate doubles this turn's fuel.
+      t.fuel = t.fuelMax * (t.perks?.fuel ? DROPS.fuelBoost : 1);
+      if (t.perks?.fuel) t.perks.fuel = false;
       t.shield = false; // a shield lasts until its owner's next turn
       t.armed = null;
       t.bonus = false;
@@ -985,6 +1088,8 @@ export class Match {
     // v1.5: fires burn down a turn (and melt ice under them).
     this.ageFires();
     if (this.checkOver()) return;
+    // v1.9: every few rounds a supply crate parachutes in.
+    this.drops.onTurn([...this.tanks.values()], (x) => this.inLava(x));
     // Starting a turn in lava or fire burns. If that finishes the tank, the turn moves on.
     if (next) {
       const t = this.tanks.get(next.id)!;
