@@ -49,6 +49,10 @@ export const STYLES: Record<Track, Style> = {
   storm: { bpm: 128, root: 45, scale: MINOR, chords: [0, 5, 6, 4], lead: 'square', bass: 'pulse', drums: 'k.hsk.hsk.hsk.hs', busy: 0.5, pad: 1000, echo: 0.3 },
   // v1.5: icy bells over a slow pulse, and a late-night city groove.
   arctic: { bpm: 84, root: 54, scale: LYDIAN, chords: [0, 4, 5, 3], lead: 'bell', bass: 'drone', drums: 'k...t...k.s.t...', busy: 0.4, pad: 2800, echo: 0.55 },
+  // v2.0: a bouncy candy-shop tune, a brassy march for the games, a heavy doom crawl by the lava.
+  candy: { bpm: 122, root: 60, scale: [0, 2, 4, 5, 7, 9, 11], chords: [0, 5, 3, 4], lead: 'marimba', bass: 'walk', drums: 'k.h.s.hhk.h.s.h.', busy: 0.7, pad: 2800, echo: 0.25 },
+  colosseum: { bpm: 100, root: 50, scale: MINOR, chords: [0, 5, 6, 4], lead: 'brass', bass: 'pulse', drums: 'k..tk.t.k..ts.tt', busy: 0.5, pad: 1500, echo: 0.3 },
+  lavalake: { bpm: 76, root: 40, scale: PHRYGIAN, chords: [0, 1, 6, 0], lead: 'square', bass: 'drone', drums: 'k...t..kk...s.t.', busy: 0.35, pad: 700, echo: 0.4 },
   rooftops: { bpm: 108, root: 46, scale: DORIAN, chords: [0, 3, 6, 4], lead: 'glass', bass: 'walk', drums: 'k.hsk.hsk.h.s.hk', busy: 0.5, pad: 1300, echo: 0.35 },
 };
 

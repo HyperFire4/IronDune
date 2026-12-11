@@ -272,6 +272,141 @@ function build(kind: PropKind, art: MapArt): THREE.BufferGeometry {
         part(new THREE.BoxGeometry(8, 1.2, 6), '#fff1b8', { x: 20, y: 84.5 }),
         part(new THREE.CylinderGeometry(4, 5, 4, 8), '#2c2f36', { y: 2 }),
       ]);
+    // ---------------------------------------------------------------- v2.0 Candy Land
+    case 'lollipop': {
+      // A swirl lollipop: rings of two colours on a white stick, wrapped in a bow.
+      const cols = [['#ff4f9a', '#fff1f7'], ['#4fc8ff', '#fffbe0'], ['#ffcf3a', '#ff5f5f'], ['#9a6bff', '#d6fff0']][Math.floor(Math.abs(Math.sin(rock.length)) * 4) % 4]!;
+      const bits: Part[] = [part(new THREE.CylinderGeometry(1.6, 1.6, 60, 6), '#fbf6f0', { y: 30 })];
+      for (let k = 0; k < 5; k += 1) {
+        bits.push(part(new THREE.CylinderGeometry(22 - k * 4.4, 22 - k * 4.4, 5 + k * 0.4, 20), k % 2 ? cols[1]! : cols[0]!, { y: 80, rx: Math.PI / 2 }));
+      }
+      bits.push(part(new THREE.ConeGeometry(5, 8, 4), '#ff6fae', { x: -4, y: 58, rz: 1.2 }));
+      bits.push(part(new THREE.ConeGeometry(5, 8, 4), '#ff6fae', { x: 4, y: 58, rz: -1.2 }));
+      return merged(bits);
+    }
+    case 'candycane': {
+      // Red and white stripes, and the hook at the top.
+      const bits: Part[] = [];
+      for (let k = 0; k < 8; k += 1) bits.push(part(new THREE.CylinderGeometry(3.4, 3.4, 9, 8), k % 2 ? '#fdf8f4' : '#e8283c', { y: 4.5 + k * 9 }));
+      for (let k = 0; k < 7; k += 1) {
+        const a = (k / 6) * Math.PI;
+        bits.push(part(new THREE.SphereGeometry(3.6, 8, 6), k % 2 ? '#fdf8f4' : '#e8283c', { x: 9 - Math.cos(a) * 9, y: 72 + Math.sin(a) * 9 }));
+      }
+      return merged(bits);
+    }
+    case 'gumdrop': {
+      // Sugar-coated gumdrops in a little heap.
+      const g = (r: number, c: string, x: number, z: number) => part(new THREE.SphereGeometry(r, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), c, { x, z, sy: 1.15 });
+      return merged([
+        g(10, '#ff5f7e', 0, 0), g(8, '#6fe07a', 13, 5), g(7, '#ffd23f', -11, 4), g(6, '#8a6bff', 4, -11), g(5.5, '#ff9a3a', -6, -9),
+      ]);
+    }
+    case 'cupcake': {
+      // A fluted cake case, a swirl of frosting, sprinkles and a cherry.
+      const bits: Part[] = [
+        part(new THREE.CylinderGeometry(13, 10, 16, 14), '#c98a4a', { y: 8 }),
+        part(new THREE.CylinderGeometry(14, 14, 7, 16), '#ffb3d6', { y: 19 }),
+        part(new THREE.CylinderGeometry(10, 13, 7, 16), '#ffc6e0', { y: 25 }),
+        part(new THREE.CylinderGeometry(5, 9.5, 8, 16), '#ffd8ea', { y: 31 }),
+        part(new THREE.SphereGeometry(4.5, 10, 8), '#d4102c', { y: 38 }),
+        part(new THREE.CylinderGeometry(0.5, 0.5, 7, 4), '#3a6a2a', { x: 1.5, y: 43, rz: -0.4 }),
+      ];
+      const sprinkle = ['#ffe44f', '#4fd2ff', '#7aff7a', '#ffffff'];
+      for (let k = 0; k < 10; k += 1) {
+        const a = k * 2.4;
+        bits.push(part(new THREE.BoxGeometry(3, 1, 1), sprinkle[k % 4]!, { x: Math.cos(a) * 10, y: 23 + (k % 3) * 3, z: Math.sin(a) * 10, ry: a }));
+      }
+      return merged(bits);
+    }
+    case 'cottontree': {
+      // A candy-floss tree: a striped trunk and fluffy pink and blue puffs.
+      const bits: Part[] = [];
+      for (let k = 0; k < 6; k += 1) bits.push(part(new THREE.CylinderGeometry(3, 3.6, 11, 8), k % 2 ? '#fff4e8' : '#ff7fb6', { y: 5.5 + k * 11 }));
+      const puff = (r: number, c: string, x: number, y: number, z: number, seed: number) => jitter(part(new THREE.IcosahedronGeometry(r, 1), c, { x, y, z }), r * 0.08, seed);
+      bits.push(puff(26, '#ffb8da', 0, 86, 0, 21), puff(18, '#b8e4ff', 18, 76, 6, 22), puff(17, '#ffd0e8', -19, 78, -4, 23), puff(15, '#d8c4ff', 4, 104, -6, 24));
+      return merged(bits);
+    }
+    // ---------------------------------------------------------------- v2.0 Colosseum
+    case 'brokencolumn': {
+      // A toppled marble column in pieces, and a stump with its base.
+      const marble = '#e6dccb';
+      return merged([
+        part(new THREE.BoxGeometry(34, 8, 34), '#d4c8b2', { y: 4 }),
+        part(new THREE.CylinderGeometry(12, 13, 36, 12), marble, { y: 26 }),
+        part(new THREE.CylinderGeometry(12, 12, 30, 12), marble, { x: 32, y: 12, z: 10, rz: Math.PI / 2, ry: 0.4 }),
+        part(new THREE.CylinderGeometry(12, 12, 24, 12), '#ddd2be', { x: 64, y: 12, z: 18, rz: Math.PI / 2, ry: 0.7 }),
+        part(new THREE.BoxGeometry(30, 10, 30), '#d8cdb8', { x: 86, y: 5, z: -6, ry: 0.5, rz: 0.15 }),
+      ]);
+    }
+    case 'amphora': {
+      // Clay amphorae, one fallen over.
+      const pot = (c: string, at: { x?: number; y?: number; z?: number; rz?: number }) => {
+        const pts = [[0, 0], [5, 2], [11, 10], [12, 20], [9, 30], [4, 34], [3.5, 40], [6, 42], [0, 42]].map(([r, y]) => new THREE.Vector2(r!, y!));
+        return part(new THREE.LatheGeometry(pts, 12), c, at);
+      };
+      return merged([
+        pot('#b8643a', { y: 0 }),
+        pot('#a8552e', { x: 22, y: 0, z: 6 }),
+        pot('#c27448', { x: -10, y: 10, z: 18, rz: Math.PI / 2 - 0.1 }),
+        part(new THREE.BoxGeometry(6, 2, 9), '#8a4226', { x: 0, y: 25, z: 11 }),
+      ]);
+    }
+    case 'brazier': {
+      // A bronze fire bowl on three legs, heaped with glowing coals.
+      const bits: Part[] = [];
+      for (let k = 0; k < 3; k += 1) {
+        const a = (k / 3) * Math.PI * 2;
+        bits.push(part(new THREE.CylinderGeometry(1.4, 1.8, 40, 5), '#6b4a26', { x: Math.cos(a) * 8, y: 20, z: Math.sin(a) * 8, rx: Math.sin(a) * 0.2, rz: -Math.cos(a) * 0.2 }));
+      }
+      bits.push(part(new THREE.CylinderGeometry(16, 7, 12, 14), '#8a6230', { y: 44 }));
+      bits.push(part(new THREE.CylinderGeometry(14, 14, 3, 14), '#ff7a1e', { y: 50 }));
+      bits.push(part(new THREE.ConeGeometry(9, 22, 7), '#ffb02e', { y: 61 }));
+      bits.push(part(new THREE.ConeGeometry(5, 18, 6), '#fff0a0', { y: 59, x: 3 }));
+      return merged(bits);
+    }
+    case 'weaponrack': {
+      // A wooden rack of spears and round shields.
+      const bits: Part[] = [
+        part(new THREE.BoxGeometry(46, 3, 3), '#6a4a2a', { y: 30 }),
+        part(new THREE.BoxGeometry(3, 34, 3), '#6a4a2a', { x: -21, y: 17 }),
+        part(new THREE.BoxGeometry(3, 34, 3), '#6a4a2a', { x: 21, y: 17 }),
+      ];
+      for (let k = 0; k < 4; k += 1) {
+        bits.push(part(new THREE.CylinderGeometry(0.8, 0.8, 70, 4), '#8a6a42', { x: -15 + k * 10, y: 35, rz: 0.12 }));
+        bits.push(part(new THREE.ConeGeometry(2, 8, 4), '#c8ccd2', { x: -15 + k * 10 - 4.2, y: 70 }));
+      }
+      bits.push(part(new THREE.CylinderGeometry(11, 11, 2.5, 16), '#b8302a', { x: -10, y: 16, z: 5, rx: Math.PI / 2 }));
+      bits.push(part(new THREE.CylinderGeometry(3, 3, 3.5, 8), '#e0b040', { x: -10, y: 16, z: 6, rx: Math.PI / 2 }));
+      bits.push(part(new THREE.CylinderGeometry(10, 10, 2.5, 16), '#2a4a8a', { x: 12, y: 15, z: 5, rx: Math.PI / 2 }));
+      bits.push(part(new THREE.CylinderGeometry(3, 3, 3.5, 8), '#e0b040', { x: 12, y: 15, z: 6, rx: Math.PI / 2 }));
+      return merged(bits);
+    }
+    case 'cypress': {
+      // A tall, narrow Italian cypress.
+      return merged([
+        part(new THREE.CylinderGeometry(2.2, 3, 16, 6), '#5a4430', { y: 8 }),
+        jitter(part(new THREE.SphereGeometry(15, 10, 10), '#2f4a2a', { y: 70, sy: 4.2 }), 1.4, 31),
+        jitter(part(new THREE.SphereGeometry(11, 8, 8), '#3a5a32', { y: 92, x: 3, z: 4, sy: 3.4 }), 1.2, 32),
+      ]);
+    }
+    // ---------------------------------------------------------------- v2.0 Lava Lake
+    case 'obsidian':
+      // Black volcanic glass: sharp shards pointing every way.
+      return merged([
+        jitter(part(new THREE.ConeGeometry(9, 46, 5), '#141216', { y: 20, rz: 0.2 }), 1.5, 41),
+        jitter(part(new THREE.ConeGeometry(7, 30, 5), '#1e1a22', { x: 11, y: 12, z: 4, rz: -0.55 }), 1.2, 42),
+        jitter(part(new THREE.ConeGeometry(6, 26, 4), '#2a2430', { x: -10, y: 10, z: -3, rz: 0.6 }), 1.2, 43),
+        jitter(part(new THREE.DodecahedronGeometry(9, 0), '#18141a', { y: 3, sy: 0.5 }), 1.5, 44),
+      ]);
+    case 'emberrock':
+      // A dark boulder split by cracks that still glow with heat.
+      return merged([
+        jitter(part(new THREE.DodecahedronGeometry(17, 1), '#2c2422', { y: 9, sx: 1.25, sy: 0.8 }), 2.6, 45),
+        part(new THREE.BoxGeometry(30, 1.6, 2), '#ff6a1a', { y: 11, z: 14, rz: 0.2 }),
+        part(new THREE.BoxGeometry(2, 14, 2), '#ffa23a', { x: -6, y: 9, z: 14.5, rz: 0.35 }),
+        part(new THREE.BoxGeometry(18, 1.4, 2), '#ff5a14', { x: 6, y: 5, z: 15, rz: -0.25 }),
+        jitter(part(new THREE.DodecahedronGeometry(7, 0), '#3a2e2a', { x: 22, y: 3, z: 6, sy: 0.7 }), 1.2, 46),
+      ]);
     case 'deadtree': {
       const wood = '#7d6b5b';
       return merged([
@@ -292,6 +427,9 @@ const SMALL: Record<PropKind, boolean> = {
   palm: false, tombstone: true, fern: true, jungletree: false, grass: true, fence: true,
   crate: true, cross: true, pumpkin: true, bigleaf: true, haybale: true,
   iceblock: true, snowpole: true, hydrant: true, streetlamp: false,
+  lollipop: false, candycane: false, gumdrop: true, cupcake: true, cottontree: false,
+  brokencolumn: true, amphora: true, brazier: false, weaponrack: true, cypress: false,
+  obsidian: true, emberrock: true,
 };
 
 function shadeColor(hex: string, k: number): THREE.Color {

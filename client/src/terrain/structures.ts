@@ -6,6 +6,7 @@ import type { Quality } from '../game/quality';
 import { merged, part } from '../render/geometry';
 import { canvasTexture } from '../render/textures';
 import { buildBuilding, buildHut, buildIce, buildWalkway } from './structures15';
+import { PillarView, buildGingerbread } from './structures20';
 
 /** Three.js height (up) of a ground line given in the server's units (y down). */
 const up = (yDown: number) => -(yDown - WALK_OFFSET);
@@ -36,6 +37,9 @@ class StructureView {
   private hp: number;
   private smokeClock = 0;
   down = false;
+  /** v2.0 Colosseum: pillars topple over instead of sinking. */
+  private pillar: PillarView | null = null;
+  private fx: StructureEffects | null = null;
 
   constructor(
     readonly s: Structure,
@@ -53,6 +57,8 @@ class StructureView {
     else if (s.kind === 'building') buildBuilding(this.kit(), s, base, quality, rnd);
     else if (s.kind === 'walkway') buildWalkway(this.kit(), s, quality);
     else if (s.kind === 'hut') buildHut(this.kit(), s, base, quality);
+    else if (s.kind === 'gingerbread') buildGingerbread(this.kit(), s, base, quality);
+    else if (s.kind === 'pillar') this.pillar = new PillarView(this.kit(), s, base, quality, terrain);
     else this.buildRope(quality);
   }
 
@@ -345,6 +351,7 @@ class StructureView {
   // ---------------------------------------------------------------- state
 
   setHp(hp: number, effects: StructureEffects, dt: number): void {
+    this.fx = effects;
     if (this.down) return;
     const hit = hp < this.hp;
     if (hit) {
@@ -362,7 +369,7 @@ class StructureView {
       const base = (m.userData.base as THREE.Color | undefined) ?? (m.userData.base = m.color.clone());
       m.color.copy(base).multiplyScalar(k);
     }
-    if (this.health < 0.75 && (this.s.kind === 'tower' || this.s.kind === 'crypt' || this.s.kind === 'shrine' || this.s.kind === 'building')) {
+    if (this.health < 0.75 && (this.s.kind === 'tower' || this.s.kind === 'crypt' || this.s.kind === 'shrine' || this.s.kind === 'building' || this.s.kind === 'gingerbread' || this.s.kind === 'pillar')) {
       this.smokeClock -= dt;
       if (this.smokeClock <= 0) {
         this.smokeClock = this.health < 0.4 ? 0.18 : 0.4;
@@ -383,6 +390,11 @@ class StructureView {
   /** Already down when we arrived (late join): just hide it, supports and all. */
   hideNow(): void {
     this.down = true;
+    if (this.pillar) {
+      this.pillar.lieNow();
+      this.fallT = 99;
+      return;
+    }
     for (const p of this.parts) p.obj.visible = false;
     for (const sp of this.supports) sp.obj.visible = false;
     this.fallT = 99;
@@ -411,6 +423,14 @@ class StructureView {
     if (this.shake > 0 && !this.down) {
       this.shake = Math.max(0, this.shake - dt);
       this.group.position.x = Math.sin(this.shake * 80) * this.shake * 6;
+    }
+    if (this.pillar) {
+      if (this.fallT >= 0) this.fallT += dt;
+      if (this.pillar.update(dt, this.fallT) && this.s.topple) {
+        const t = this.s.topple;
+        this.fx?.impact?.(t.from, t.to, surfaceY(this.terrain, (t.from + t.to) / 2));
+      }
+      return;
     }
     if (this.fallT < 0 || this.fallT > 6) return;
     this.fallT += dt;
@@ -458,6 +478,8 @@ class StructureView {
 export interface StructureEffects {
   smoke: (x: number, y: number, heavy: boolean) => void;
   crack?: (x: number, y: number) => void;
+  /** v2.0: a toppling pillar hit the ground, lying from `from` to `to` (y down: the ground there). */
+  impact?: (from: number, to: number, y: number) => void;
 }
 
 /** Windows on a concrete face: dark, a few lit, some smashed; streaks of grime and rust. */

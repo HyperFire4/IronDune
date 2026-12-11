@@ -30,20 +30,29 @@ export interface Structure {
   minHit?: number;
   /** v1.5: comes down with any of these (a walkway between two buildings falls with either). */
   dependsOn?: number[];
+  /**
+   * v2.0 Colosseum pillars: when it comes down it topples over to one side and lies there as a
+   * long mound of broken stone, from `from` to `to`, `height(x)` above the ground. Tanks under it
+   * are crushed (MapRules.crush).
+   */
+  topple?: { dir: -1 | 1; from: number; to: number; height(x: number): number };
   top(x: number): number;
   rubble(x: number): number;
 }
 
 export type StructureKind = 'tower' | 'bridge' | 'rope' | 'ship' | 'tomb' | 'crypt' | 'shrine'
   // v1.5
-  | 'ice' | 'building' | 'walkway' | 'hut';
+  | 'ice' | 'building' | 'walkway' | 'hut'
+  // v2.0
+  | 'gingerbread' | 'pillar';
 
 /**
  * Structures that stand on the ground (a building, a tomb): when they fall they leave rubble on
  * the ground under them. The others (bridges, ships, ice, walkways) span a gap and fall into it.
  */
 export const isStanding = (kind: StructureKind): boolean =>
-  kind === 'tower' || kind === 'tomb' || kind === 'crypt' || kind === 'shrine' || kind === 'building' || kind === 'hut';
+  kind === 'tower' || kind === 'tomb' || kind === 'crypt' || kind === 'shrine' || kind === 'building' || kind === 'hut'
+  || kind === 'gingerbread' || kind === 'pillar';
 
 export interface MapLayout {
   mapId: MapId;
@@ -377,6 +386,71 @@ function rooftopsLayout(): MapLayout {
   };
 }
 
+// ------------------------------------------------------------------ v2.0 maps
+
+/** Candy Land: a gingerbread house on the rise in the middle. Tough cover on soft ground. */
+function candyLayout(): MapLayout {
+  const base = terrainProfile('candy');
+  const C = WORLD.width / 2;
+  const hw = 66;
+  const roof = Math.min(base(C - hw), base(C + hw), base(C)) - 96;
+  const house: Structure = {
+    id: 0, kind: 'gingerbread', from: C - hw, to: C + hw, hp: 80,
+    top: () => roof,
+    rubble: (x) => base(x) - 26 * (1 - ((x - C) / hw) ** 2) - 3 * Math.sin(x * 0.5),
+  };
+  const structures = [house];
+  return {
+    mapId: 'candy', base, gap: () => false, bottom: null, structures,
+    initial: (x) => initialWith(structures, x, () => base(x)),
+  };
+}
+
+/**
+ * Colosseum pillars: where (core x), how tall, and which way each one topples. They all fall
+ * toward the middle of the arena (the two out on the far ground fall inward too).
+ */
+const PILLARS: readonly [number, number][] = [
+  [-470, 190], [610, 170], [1070, 205], [1460, 160], [2140, 160], [2530, 205], [2990, 170], [4070, 190],
+];
+/** Half the width of a pillar, and how thick the fallen column lies (world units). */
+export const PILLAR_HALF = 21;
+const PILLAR_LYING = 24;
+
+function colosseumLayout(): MapLayout {
+  const base = terrainProfile('colosseum');
+  const C = WORLD.width / 2;
+  const structures: Structure[] = PILLARS.map(([cx, height], i) => {
+    const at = coreX(cx);
+    const roof = Math.min(base(at - PILLAR_HALF), base(at + PILLAR_HALF), base(at)) - height;
+    const dir: -1 | 1 = at < C ? 1 : -1;
+    // The fallen column starts just past the stump and reaches nearly the pillar's height away.
+    const a = dir > 0 ? at + PILLAR_HALF + 1 : at - PILLAR_HALF - Math.round(height * 0.92);
+    const b = dir > 0 ? at + PILLAR_HALF + Math.round(height * 0.92) : at - PILLAR_HALF - 1;
+    const len = b - a;
+    return {
+      id: i, kind: 'pillar', from: Math.round(at - PILLAR_HALF), to: Math.round(at + PILLAR_HALF), hp: 45,
+      top: () => roof,
+      // A broken stump with chunks of stone around it.
+      rubble: (x) => base(x) - 34 - 10 * (1 - ((x - at) / PILLAR_HALF) ** 2) - 3 * Math.sin(x * 0.7),
+      topple: {
+        dir, from: a, to: b,
+        // A round column lying on its side, in drums, a little lower toward its far end.
+        height: (x) => {
+          const u = (x - a) / len;
+          const v = dir > 0 ? u : 1 - u;
+          const ends = Math.min(1, u * 9, (1 - u) * 9);
+          return PILLAR_LYING * ends * (1 - 0.25 * v) * (0.88 + 0.12 * Math.abs(Math.cos(x * 0.16)));
+        },
+      },
+    };
+  });
+  return {
+    mapId: 'colosseum', base, gap: () => false, bottom: null, structures,
+    initial: (x) => initialWith(structures, x, () => base(x)),
+  };
+}
+
 function initialWith(structures: readonly Structure[], x: number, ground: () => number): number {
   for (const s of structures) if (x >= s.from && x <= s.to) return s.top(x);
   return ground();
@@ -396,6 +470,8 @@ export function layoutFor(mapId: MapId): MapLayout {
   else if (mapId === 'temple') l = templeLayout();
   else if (mapId === 'arctic') l = arcticLayout();
   else if (mapId === 'rooftops') l = rooftopsLayout();
+  else if (mapId === 'candy') l = candyLayout();
+  else if (mapId === 'colosseum') l = colosseumLayout();
   else {
     const base = terrainProfile(mapId);
     l = { mapId, base, gap: () => false, bottom: null, structures: [], initial: base };
@@ -427,6 +503,8 @@ export function spawnSafe(mapId: MapId, terrain: readonly number[], x: number): 
       continue;
     }
     if (x > s.from - 55 && x < s.to + 55) return false;
+    // v2.0: nor where a pillar would fall on it.
+    if (s.topple && x > s.topple.from - 50 && x < s.topple.to + 50) return false;
   }
   const lava = MAPS[mapId].rules.lava;
   if (lava) {

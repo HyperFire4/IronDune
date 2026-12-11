@@ -15,6 +15,9 @@ export const MAP_THEME: Record<MapId, { sky: string; far: string; ground: string
   storm: { sky: '#4a5566', far: '#3a4250', ground: '#5f7a43', accent: '#cfe8ff' },
   arctic: { sky: '#3c5a86', far: '#c9dbe8', ground: '#eef4f8', accent: '#9fd8f2' },
   rooftops: { sky: '#151a36', far: '#2c3150', ground: '#3a3f4f', accent: '#ffcf6a' },
+  candy: { sky: '#8fc8ff', far: '#ffc4e0', ground: '#ff9cc6', accent: '#b8743c' },
+  colosseum: { sky: '#7fa8cf', far: '#cdb896', ground: '#dcb57c', accent: '#efe7d8' },
+  lavalake: { sky: '#3a1012', far: '#2a2220', ground: '#3c3230', accent: '#ff6a1e' },
 };
 
 /** The "Random" tile: every map's colours in a strip, and a big question mark. */
@@ -65,6 +68,18 @@ export function MapPreview({ mapId }: { mapId: MapId }) {
       {mapId === 'arctic' && <path d="M0 14 C30 6 50 20 80 10 S110 16 120 8" stroke="#7dffc8" strokeWidth="3" fill="none" opacity="0.6" />}
       {mapId === 'arctic' && <rect x="0" y={yOf(660)} width="120" height="64" fill="#2a5f86" />}
       {mapId === 'rooftops' && <circle cx="98" cy="10" r="5" fill="#f4f1e6" />}
+      {mapId === 'candy' && (
+        <g fill="none" strokeWidth="2" opacity="0.7">
+          {['#ff4040', '#ffd040', '#50d860', '#40a8ff', '#a050e0'].map((c, i) => <path key={c} d={`M${14 + i * 2} 40 A${46 - i * 2} ${34 - i * 2} 0 0 1 ${106 - i * 2} 40`} stroke={c} />)}
+        </g>
+      )}
+      {mapId === 'colosseum' && (
+        <g fill="#c2ad88">
+          <path d="M0 30 Q60 14 120 30 V40 H0z" />
+          {[8, 20, 32, 44, 56, 68, 80, 92, 104].map((x) => <rect key={x} x={x} y={25 - Math.sin((x / 120) * Math.PI) * 6} width="5" height="6" rx="2.5" fill="#6a5640" />)}
+        </g>
+      )}
+      {mapId === 'lavalake' && <rect x="0" y={yOf(690)} width="120" height="64" fill={th.accent} />}
       {runs.map((r, k) => {
         const first = r[0]!.split(',')[0];
         const last = r[r.length - 1]!.split(',')[0];

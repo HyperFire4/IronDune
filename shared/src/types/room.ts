@@ -4,7 +4,9 @@ import type { DropRate } from '../constants/drops';
 export type GameMode = 'ffa' | 'team';
 export type TeamId = 'blue' | 'red';
 export type MapId = 'desert' | 'snowfield' | 'canyon' | 'islands' | 'moon' | 'junkyard' | 'volcano'
-  | 'cove' | 'graveyard' | 'temple' | 'storm' | 'arctic' | 'rooftops';
+  | 'cove' | 'graveyard' | 'temple' | 'storm' | 'arctic' | 'rooftops'
+  // v2.0
+  | 'candy' | 'colosseum' | 'lavalake';
 export type AmmoPreset = 'standard' | 'abundant';
 /** How well the computer opponents aim and choose their ammo. */
 export type BotSkill = 'easy' | 'normal' | 'hard';

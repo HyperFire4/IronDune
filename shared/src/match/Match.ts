@@ -1,5 +1,5 @@
 import {
-  ABILITIES, ABILITY, AIM, AIRSTRIKE, DRILL, DROPS, FIRE, GRAVITY, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL,
+  ABILITIES, ABILITY, AIM, AIRSTRIKE, DRILL, DROPS, FIRE, GRAVITY, LIGHTNING, AMMO, AMMO_STOCK, CRATER_MIN_SCALE, HAZARD_OWNER, MAPS, MATCH, OVERTIME, SHELL, SOFT_DEPTH,
   TANK_CLASSES, WORLD, ammoLockTurns, classOf, isPlayerAmmo,
   type AbilityId, type AmmoId, type AmmoSpec, type MapRules, type TankClassId,
 } from '../constants';
@@ -669,6 +669,7 @@ export class Match {
     const before = this.rules.fallDamage ? new Map([...this.tanks.values()].map((t) => [t.id, t.y])) : null;
     const crater = this.dig(x, y, ammo, wreck);
     if (before) this.fallHurt(before, owner, hits);
+    if (wreck.length && this.rules.crush) this.crush(wreck, owner, hits);
     // Fun maps: the blast shoves the tanks it hurt. A shove over an edge is a fall.
     if (this.rules.knockback > 0) {
       for (const { t, damage } of hurtNow) {
@@ -897,6 +898,25 @@ export class Match {
     }
   }
 
+  /**
+   * v2.0 Colosseum: a pillar that comes down topples over, and lands on any tank beside it on
+   * that side. Booked to whoever brought it down.
+   */
+  private crush(wreck: readonly number[], owner: string, hits: BlastHit[]): void {
+    for (const id of wreck) {
+      const st = this.structures.find((v) => v.id === id);
+      if (!st?.topple) continue;
+      const lo = Math.min(st.topple.from, st.from);
+      const hi = Math.max(st.topple.to, st.to);
+      for (const t of this.tanks.values()) {
+        if (!t.alive || t.x < lo - 18 || t.x > hi + 18) continue;
+        const already = hits.find((h) => h.id === t.id);
+        if (already?.killed) continue;
+        this.hurt(t, this.rules.crush!, owner, hits);
+      }
+    }
+  }
+
   /** Pushes a tank along the ground (knockback). Stops at walls, other tanks and the map edge. */
   private slide(t: Tank, dir: 1 | -1, dist: number): void {
     let left = dist;
@@ -928,8 +948,11 @@ export class Match {
     if (ammo.crater.radius > 0 && ammo.crater.depth !== 0) {
       const scale = 1 - Math.max(0, ground - y) / ammo.blastRadius;
       if (scale >= CRATER_MIN_SCALE) {
-        radius = Math.round(ammo.crater.radius * scale * 10) / 10;
-        depth = Math.round(ammo.crater.depth * scale * 10) / 10;
+        // v2.0 Candy Land: soft ground digs wider, and deeper still (not mounds, which build up).
+        const soft = ammo.crater.depth > 0 ? this.rules.softGround ?? 1 : 1;
+        const deeper = soft > 1 ? soft * SOFT_DEPTH : 1;
+        radius = Math.round(ammo.crater.radius * scale * soft * 10) / 10;
+        depth = Math.round(ammo.crater.depth * scale * deeper * 10) / 10;
       }
     }
     const rules = digRules(this.init.mapId, this.wrecked);
@@ -1046,7 +1069,14 @@ export class Match {
       return;
     }
     const lava = this.rules.lava;
-    if (lava && this.turnsSinceEruption >= lava.every) {
+    if (lava?.mode === 'rise') {
+      // v2.0 Lava Lake: once every tank still in the fight has had its turn, the lava rises.
+      const alive = [...this.tanks.values()].filter((t) => t.alive).length;
+      if (this.turnsSinceEruption >= Math.max(1, alive)) {
+        this.turnsSinceEruption = 0;
+        this.lavaY = Math.max(lava.topY, (this.lavaY ?? lava.startY) - lava.rise);
+      }
+    } else if (lava && this.turnsSinceEruption >= lava.every) {
       this.erupt();
       return;
     }

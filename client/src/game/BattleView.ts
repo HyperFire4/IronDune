@@ -57,6 +57,8 @@ export class BattleView {
   private readonly lava: Lava | null;
   private readonly gravity: number;
   private erupting = false;
+  /** v2.0: the lava line in the last snapshot, to notice it rising. */
+  private lastLava: number | null = null;
   /** The home screen's bot battle is silent; only a real match makes sound. */
   private readonly sound: boolean;
   private readonly shellVy = new Map<number, number>();
@@ -137,7 +139,7 @@ export class BattleView {
     this.structures = st.count > 0 ? st : null;
     if (this.structures) scene.add(this.structures.group);
     const lava = MAPS[this.match.mapId].rules.lava;
-    this.lava = lava ? new Lava(this.store.getState()?.lava ?? lava.startY) : null;
+    this.lava = lava ? new Lava(this.store.getState()?.lava ?? lava.startY, lava.mode === 'rise', this.art.haze) : null;
     if (this.lava) scene.add(this.lava.group);
     this.clouds = new Clouds(this.art, quality.clouds, 1800);
     scene.add(this.clouds.group);
@@ -726,6 +728,12 @@ export class BattleView {
       const fell = this.structures.sync(state.structures ?? [], this.match.wrecked ?? [], dt, {
         smoke: (x, y, heavy) => this.effects.damageSmoke(this.tmp.set(x, y, -20), heavy),
         crack: (x, y) => { if (this.sound) sfx.iceCrack(this.at(x, y)); },
+        // v2.0: a toppling pillar hits the ground.
+        impact: (from, to, y) => {
+          this.effects.collapse(from, to, y, 30);
+          if (this.sound) sfx.collapse(this.at((from + to) / 2, y), true);
+          if (!this.calm) this.rig.shake(0.45);
+        },
       });
       // A walkway that falls with its building does not need its own headline.
       const buildingFell = fell.some((st) => st.kind === 'building');
@@ -746,6 +754,7 @@ export class BattleView {
         this.effects.collapse(st.from, st.to, ground - (solid ? 0 : 10), height);
         if (st.kind === 'walkway' && buildingFell) continue;
         const word = st.kind === 'ship' ? 'SHIP SUNK!' : st.kind === 'tomb' ? 'SMASHED!' : st.kind === 'building' ? 'BUILDING DOWN!'
+          : st.kind === 'pillar' ? 'TIMBER!' : st.kind === 'gingerbread' ? 'HOUSE CRUMBLED!'
           : st.kind === 'walkway' ? 'WALKWAY DOWN!' : solid ? 'COLLAPSE!' : 'BRIDGE DOWN!';
         this.labels.popup(mid, -st.top(mid) + 60, word, '#ffcf7a', 22);
         if (this.sound) sfx.collapse(this.at(mid, ground), solid);
@@ -753,7 +762,18 @@ export class BattleView {
         this.focus = { x: mid, y: st.top(mid), until: this.clock + 1.6 };
       }
     }
-    if (this.lava && state.lava !== null) this.lava.update(dt, state.lava, this.rig.x);
+    if (this.lava && state.lava !== null) {
+      // v2.0 Lava Lake: the lava has risen a step at the end of the round.
+      if (this.lastLava !== null && state.lava < this.lastLava - 0.5 && MAPS[this.match.mapId].rules.lava?.mode === 'rise') {
+        const x = this.rig.x;
+        const top = MAPS[this.match.mapId].rules.lava!.topY;
+        this.labels.popup(x, -state.lava + 150, state.lava <= top ? 'LAVA AT ITS HIGHEST!' : 'THE LAVA RISES!', '#ff8a3a', 30);
+        if (this.sound) sfx.eruption(this.at(x, state.lava));
+        if (!this.calm) this.rig.shake(0.35);
+      }
+      this.lastLava = state.lava;
+      this.lava.update(dt, state.lava, this.rig.x);
+    }
     if (state.eruption && !this.erupting) {
       const x = WORLD.width / 2;
       const y = surfaceY(this.match.terrain, x) - 30;

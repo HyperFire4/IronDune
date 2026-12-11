@@ -189,6 +189,30 @@ export class BotBrain {
     return { x: c.x, y: c.y };
   }
 
+  /**
+   * v2.0 Colosseum: a standing pillar that would topple onto an enemy (and onto nobody it wants to
+   * spare). Worth a shot when the pillar is already cracked, now and then otherwise. Returns the
+   * point to aim at (the pillar's top), or null.
+   */
+  private pillarShot(s: MatchSnapshot, me: TankState, match: Match, spare: (t: TankState) => boolean): { x: number; y: number } | null {
+    if (!MAPS[match.init.mapId].rules.crush || me.bonus || me.armed) return null;
+    const wrecked = match.init.wrecked ?? [];
+    for (const st of layoutFor(match.init.mapId).structures) {
+      if (!st.topple || wrecked.includes(st.id)) continue;
+      const lo = Math.min(st.topple.from, st.from) - 10;
+      const hi = Math.max(st.topple.to, st.to) + 10;
+      const under = s.tanks.filter((t) => t.alive && t.x >= lo && t.x <= hi);
+      if (under.length === 0 || under.some(spare)) continue;
+      const mid = (st.from + st.to) / 2;
+      if (Math.abs(mid - me.x) < 260 || Math.abs(mid - me.x) > 2600) continue;
+      const hp = s.structures[st.id] ?? st.hp;
+      const keen = hp <= 40 ? (this.skill === 'easy' ? 0.45 : 0.8) : this.skill === 'hard' ? 0.45 : this.skill === 'easy' ? 0.12 : 0.3;
+      if (this.random() > keen) continue;
+      return { x: mid, y: st.top(mid) + 30 };
+    }
+    return null;
+  }
+
   /** True when there is a gap (sky, water, a pit) close beside x, so a shove could knock a tank in. */
   private nearDrop(match: Match, x: number): boolean {
     const t = match.init.terrain;
@@ -269,6 +293,21 @@ export class BotBrain {
       return;
     }
     const spare = (t: TankState) => t.id === me.id || (me.team !== null && t.team === me.team);
+    // v2.0 Colosseum: bring a pillar down on an enemy standing where it would fall.
+    const pillar = this.pillarShot(s, me, match, spare);
+    if (pillar) {
+      this.ammo = 'standard';
+      const wind = s.wind * (1 + this.noise() * this.tune.windMisread);
+      const ideal = planShot(match.init.terrain, me, pillar, s.tanks, wind, spare, 'standard', mapGravity(match.init.mapId));
+      const k = Math.max(this.tune.errorFloor, 0.5);
+      this.plan = {
+        angle: Math.min(AIM.maxAngle, Math.max(AIM.minAngle, ideal.angle + this.noise() * this.tune.angleError * k)),
+        power: Math.min(AIM.maxPower, Math.max(AIM.minPower, ideal.power + this.noise() * this.tune.powerError * k)),
+        score: ideal.score,
+        impact: ideal.impact,
+      };
+      return;
+    }
     // v1.9: now and then it shoots a supply crate open instead (it cannot drive to it).
     const crate = this.crateShot(s, me, target);
     if (crate) {
@@ -362,7 +401,10 @@ export class BotBrain {
    */
   private escapeRoute(s: MatchSnapshot, me: TankState, match: Match): { dir: -1 | 1; dist: number } | null {
     const terrain = match.init.terrain;
-    const hot = (x: number) => s.lava !== null && surfaceY(terrain, x) > s.lava - 6;
+    // v2.0 Lava Lake: the lava will be one step higher next round, so it plans for that.
+    const lavaRules = MAPS[match.init.mapId].rules.lava;
+    const ahead = lavaRules?.mode === 'rise' && s.lava !== null ? Math.min(lavaRules.rise, s.lava - lavaRules.topY) : 0;
+    const hot = (x: number) => s.lava !== null && surfaceY(terrain, x) > s.lava - ahead - 6;
     if (hot(me.x)) {
       for (let d = 10; d < 900; d += 10) {
         for (const dir of [-1, 1] as const) {
@@ -385,6 +427,19 @@ export class BotBrain {
       const hi = Math.max(...ice.map((v) => v.to));
       const dir: -1 | 1 = me.x - lo < hi - me.x ? -1 : 1;
       return { dir, dist: Math.min(dir < 0 ? me.x - lo : hi - me.x, 700) + 60 };
+    }
+    // v2.0 Colosseum: out from under a cracked pillar while an enemy could finish it off.
+    if (MAPS[mapId].rules.crush && this.skill !== 'easy') {
+      for (const st of layoutFor(mapId).structures) {
+        if (!st.topple || (match.init.wrecked ?? []).includes(st.id)) continue;
+        if ((s.structures[st.id] ?? st.hp) > st.hp * 0.75) continue;
+        const lo = Math.min(st.topple.from, st.from) - 20;
+        const hi = Math.max(st.topple.to, st.to) + 20;
+        if (me.x < lo || me.x > hi) continue;
+        // The stump is a wall behind it, so it drives on past the far end of where the column would land.
+        const dir = st.topple.dir;
+        return { dir, dist: (dir > 0 ? hi - me.x : me.x - lo) + 30 };
+      }
     }
     if (MAPS[match.init.mapId].rules.knockback > 0) {
       const reach = 110;

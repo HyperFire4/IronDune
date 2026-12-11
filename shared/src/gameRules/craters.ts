@@ -73,7 +73,14 @@ export function wreckStructure(terrain: number[], mapId: MapId, id: number): Spa
   const s = layoutFor(mapId).structures.find((v) => v.id === id);
   if (!s) return null;
   for (let x = s.from; x <= s.to; x += 1) terrain[x] = round1(s.rubble(x));
-  return { from: s.from, to: s.to };
+  if (!s.topple) return { from: s.from, to: s.to };
+  // v2.0: a pillar topples over and lies on the ground beside its stump.
+  const t = s.topple;
+  for (let x = Math.max(0, t.from); x <= Math.min(terrain.length - 1, t.to); x += 1) {
+    if (isVoid(terrain[x]!)) continue;
+    terrain[x] = round1(Math.max(MOUND_TOP, terrain[x]! - t.height(x)));
+  }
+  return { from: Math.min(s.from, t.from), to: Math.max(s.to, t.to) };
 }
 
 /** Applies one crater event, exactly as the server did: dig first, then any collapses. */

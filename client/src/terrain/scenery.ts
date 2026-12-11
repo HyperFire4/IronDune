@@ -11,6 +11,7 @@ import type { Landmark, MapArt } from './mapArt';
 import { buildLandmark11, isLandmark11 } from './landmarks11';
 import { buildLandmark11b, isLandmark11b } from './landmarks11b';
 import { buildLandmark15, isLandmark15 } from './landmarks15';
+import { buildLandmark20, isLandmark20 } from './landmarks20';
 
 const CX = WORLD.width / 2;
 const C = (hex: string) => new THREE.Color(hex);
@@ -35,7 +36,7 @@ export class Scenery {
     const hi = quality.level === 'high';
     this.ranges();
     for (const l of art.landmarks) this.landmark(l, hi);
-    if (art.weather !== 'none' && art.weather !== 'snow' && art.weather !== 'ash') this.birds(hi ? 9 : 5);
+    if (art.weather !== 'none' && art.weather !== 'snow' && art.weather !== 'ash' && art.weather !== 'sprinkles') this.birds(hi ? 9 : 5);
   }
 
   /** Height of the far land (three.js y) at a point, so set pieces sit on it. */
@@ -58,7 +59,7 @@ export class Scenery {
       const haze = 0.45 + k * 0.18;
       const col = C(a.backdrop.far).lerp(C(a.haze), haze);
       if (a.backdrop.style === 'craters') col.lerp(C('#3a3f4c'), 0.3);
-      const tall: Partial<Record<string, number>> = { dunes: 900, peaks: 3800, volcanic: 3000, jungle: 2600, coast: 2600, icefield: 4200, metropolis: 2400 };
+      const tall: Partial<Record<string, number>> = { dunes: 900, peaks: 3800, volcanic: 3000, jungle: 2600, coast: 2600, icefield: 4200, metropolis: 2400, candy: 2400, arena: 1500, lavalake: 3600 };
       const h = (tall[a.backdrop.style] ?? 1800) * (1 - k * 0.15);
       const pts: number[] = [];
       const n = 160;
@@ -72,6 +73,14 @@ export class Scenery {
           case 'coast':
             // Open sea to the horizon, broken by the odd far island (the rest sinks under the water).
             y = Math.max(0, this.noise.fbm(x / 5000 + k * 4, k * 2.3, 3) - 0.08) * h;
+            break;
+          case 'candy':
+            // v2.0: far ranges of big round gumdrop hills.
+            y = Math.pow(Math.max(0, this.noise.fbm(x / 3000 + k * 3, k * 1.7, 2) + 0.55), 1.2) * h * (0.75 + 0.25 * Math.abs(Math.sin(x / 2300 + k)));
+            break;
+          case 'lavalake':
+            // v2.0: jagged black ranges.
+            y = Math.pow(this.noise.ridged(x / 7000 + k * 3, k * 1.7, 4), 1.9) * h;
             break;
           case 'jungle':
             // Far ranges of steep, rounded limestone hills.
@@ -183,6 +192,10 @@ export class Scenery {
     }
     if (isLandmark15(kind)) {
       buildLandmark15(kind, this, this.art, hi);
+      return;
+    }
+    if (isLandmark20(kind)) {
+      buildLandmark20(kind, this, this.art, hi);
       return;
     }
     switch (kind) {

@@ -249,6 +249,22 @@ export class Ground {
       case 'metropolis':
         // v1.5: city streets: flat. The buildings themselves are set pieces (see landmarks15.ts).
         return H * (n.fbm(x / 1400, z / 1400, 2) + 0.5) * 0.3;
+      case 'candy': {
+        // v2.0: soft rounded sugar hills and gumdrop mounds, bigger and rounder further back.
+        const roll = (n.fbm(x / 650 + 2, z / 650, 3) + 0.5) * 0.4;
+        const drop = Math.pow(Math.max(0, n.noise(x / 820 + 5, z / 700 + 3) * 2 - 0.35), 1.6) * 1.1;
+        return H * (roll + drop * smoothstep(1400, 4200, -z));
+      }
+      case 'arena':
+        // v2.0: the arena floor runs on back to the stands (set pieces), then low hills outside.
+        return H * smoothstep(3200, 6000, -z) * (n.fbm(x / 1800 + 4, z / 1600, 3) + 0.6) * 0.9;
+      case 'lavalake': {
+        // v2.0: the lake goes on behind the battlefield, low enough to lie under the lava, with
+        // rocky islets; jagged black cliffs rise out of it far back.
+        const islet = smoothstep(0.22, 0.42, n.noise(x / 700 + 3, z / 600 + 8)) * 220;
+        const cliffs = Math.pow(n.ridged(x / 2300 + 9, z / 1900, 5), 1.7) * 1.6 * H * smoothstep(3800, 9000, -z);
+        return islet + cliffs + (n.fbm(x / 260, z / 260, 2) + 0.5) * 30;
+      }
       case 'jungle': {
         // Rolling jungle hills, and steep rounded limestone towers (karsts) in the distance.
         const roll = (n.fbm(x / 700 + 3, z / 700, 3) + 0.5) * 0.45;
@@ -265,7 +281,9 @@ export class Ground {
     const base = blurred + (this.avgS - blurred) * settle - WALK_OFFSET;
     const bumps = this.noise.fbm(x / 240, z / 240, 3) * 30 * smoothstep(0, 260, behind);
     const rise = this.sceneryHeight(x, z) * smoothstep(900, 3400, -z);
-    return -(base + bumps) + rise;
+    // v2.0 Lava Lake: a little way behind the battle line the rock shelves drop away into the lake.
+    const sink = this.art.backdrop.style === 'lavalake' ? 330 * smoothstep(220, 900, behind) : 0;
+    return -(base + bumps) + rise - sink;
   }
 
   /** False where there is open sky under a point (Sky Islands), so props and debris know not to stand there. */

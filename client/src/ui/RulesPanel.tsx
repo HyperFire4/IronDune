@@ -7,7 +7,7 @@ import { MapPreview, RandomPreview } from './MapPreview';
 import { SectionHead } from './SectionHead';
 
 /** Maps added in the latest update get a "New" badge. */
-export const NEW_MAPS: readonly string[] = ['arctic', 'rooftops'];
+export const NEW_MAPS: readonly string[] = ['candy', 'colosseum', 'lavalake'];
 
 interface Props {
   settings: RoomSettings;

@@ -34,6 +34,7 @@ export function terrainProfile(mapId: MapId): (x: number) => number {
 const BACK_RIDGE: Record<MapId, number> = {
   desert: 70, snowfield: 75, canyon: 45, islands: 0, moon: 55, junkyard: 40, volcano: 60,
   cove: 50, graveyard: 70, temple: 45, storm: 50, arctic: 55, rooftops: 0,
+  candy: 70, colosseum: 60, lavalake: 50,
 };
 
 /**
@@ -170,6 +171,47 @@ function coreProfile(mapId: MapId): (x: number) => number {
     case 'rooftops':
       // v1.5: street level. The buildings stand on it (see mapLayout).
       return (x) => 770 + 3 * Math.sin((x * TAU) / 260);
+    // ---------------------------------------------------------------- v2.0
+    case 'candy':
+      // Rolling sugar hills: a big gumdrop hill on each side to hide behind, a hollow, and a low
+      // rise in the middle where the gingerbread house stands.
+      return (x) =>
+        585 +
+        34 * Math.sin((x * TAU) / 1000 + 0.9) +
+        16 * Math.sin((x * TAU) / 360 + 1.4) +
+        5 * Math.sin((x * TAU) / 130) -
+        75 * bump(x, C * 0.48, 190) -
+        75 * bump(x, C * 1.52, 190) +
+        35 * bump(x, C * 0.8, 160) +
+        35 * bump(x, C * 1.2, 160) -
+        40 * bump(x, C, 230);
+    case 'colosseum':
+      // The arena floor: packed sand, nearly flat, with a low stone dais in the middle and the
+      // ground rising toward the arena wall at each end.
+      return (x) => {
+        const u = Math.abs(x - C);
+        return (
+          612 +
+          5 * Math.sin((x * TAU) / 420 + 0.7) +
+          2.5 * Math.sin((x * TAU) / 150) -
+          34 * smooth((150 - u) / 40) -
+          60 * smooth((u - 1550) / 300)
+        );
+      };
+    case 'lavalake':
+      // A lake of lava in the middle with an obsidian island, then rock terraces climbing out of
+      // it on both sides. The lava rises a step every round, eating the terraces from the bottom.
+      return (x) => {
+        const u = Math.abs(x - C);
+        let y = 728;
+        for (const at of [430, 630, 830, 1030, 1230]) y -= 52 * smooth((u - at) / 70);
+        return (
+          y -
+          100 * bump(u, 0, 110) -
+          55 * bump(u, 270, 45) +
+          (u > 400 ? 5 * Math.sin((x * TAU) / 210 + 0.3) + 3 * Math.sin((x * TAU) / 77) : 6 * Math.sin((x * TAU) / 90))
+        );
+      };
     case 'storm':
       // Open grassy plains with long low hills: nowhere to hide from the sky.
       return (x) =>
@@ -227,7 +269,8 @@ function flatSpot(terrain: readonly number[], mapId: MapId, x: number, lo: numbe
     for (const sx of [x + d, x - d]) if (ok(sx) && Math.abs(surfaceSlope(terrain, sx, 14)) < 0.3) return sx;
   }
   // Fun maps: look further for safe ground (not over a gap, on a roof or in lava).
-  for (let d = 0; d <= 700; d += 4) {
+  // v2.0: far enough to get out of Lava Lake's wide lake.
+  for (let d = 0; d <= 1500; d += 4) {
     for (const sx of [x + d, x - d]) if (ok(sx) && Math.abs(surfaceSlope(terrain, sx, 14)) < 0.45) return sx;
   }
   return Math.min(hi, Math.max(lo, x));

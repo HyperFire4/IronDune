@@ -17,7 +17,17 @@ export interface MapRules {
   storm?: StormRules;
   /** v1.5 City Rooftops: a tank that drops a long way when the roof under it caves in gets hurt. */
   fallDamage?: boolean;
+  /**
+   * v2.0 Candy Land: soft ground. Craters are this much wider, and deeper still (see SOFT_DEPTH).
+   * Missing means ordinary ground.
+   */
+  softGround?: number;
+  /** v2.0 Colosseum: damage to a tank a toppling pillar lands on. */
+  crush?: number;
 }
+
+/** v2.0 Candy Land: soft ground digs this much deeper than it digs wider. */
+export const SOFT_DEPTH = 1.35;
 
 export interface StormRules {
   /** A storm strikes every this many turns. */
@@ -38,11 +48,17 @@ export interface LavaRules {
   bombs: number;
   /** Damage to a tank that starts its turn in lava. */
   burn: number;
+  /**
+   * 'erupt' (Volcano, the default): rises after each eruption.
+   * 'rise' (v2.0 Lava Lake): no eruptions; it rises by `rise` at the end of every round (once
+   * every tank still alive has had a turn), eating the lowest ground first.
+   */
+  mode?: 'erupt' | 'rise';
 }
 
 const CLASSIC: MapRules = { gravity: 1, wind: 1, knockback: 0, lava: null };
 
-export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon', 'islands', 'moon', 'junkyard', 'volcano', 'cove', 'graveyard', 'temple', 'storm', 'arctic', 'rooftops'];
+export const MAP_IDS: readonly MapId[] = ['desert', 'snowfield', 'canyon', 'islands', 'moon', 'junkyard', 'volcano', 'cove', 'graveyard', 'temple', 'storm', 'arctic', 'rooftops', 'candy', 'colosseum', 'lavalake'];
 
 export interface MapInfo {
   name: string;
@@ -131,6 +147,31 @@ export const MAPS: Record<MapId, MapInfo> = {
     fun: true,
     tip: 'Only hard hits hurt buildings. Bring one down and everyone on its roof drops into the street, and gets hurt by the fall!',
     rules: { ...CLASSIC, fallDamage: true },
+  },
+  // ---------------------------------------------------------------- v2.0
+  candy: {
+    name: 'Candy Land',
+    blurb: 'Rolling sugar hills under a rainbow. The ground is soft, so every shot digs a deep crater.',
+    fun: true,
+    tip: 'Soft candy ground: every blast digs a huge crater. Dig the ground out from under your enemies! The gingerbread house is tough cover.',
+    rules: { ...CLASSIC, softGround: 1.3 },
+  },
+  colosseum: {
+    name: 'Ancient Colosseum',
+    blurb: 'Fight in the arena before a roaring crowd. Stone pillars block shots, and crumble and topple when hit.',
+    fun: true,
+    tip: 'Pillars block shots. Break one and it topples toward the middle of the arena, crushing any tank it lands on!',
+    rules: { ...CLASSIC, crush: 25 },
+  },
+  lavalake: {
+    name: 'Lava Lake',
+    blurb: 'Rock terraces around a lake of lava. Every round the lava rises and swallows the lowest ground.',
+    fun: true,
+    tip: 'The lava rises at the end of every round. Keep climbing to higher ground, and blast your enemies down into it!',
+    rules: {
+      ...CLASSIC,
+      lava: { startY: 702, rise: 16, topY: 558, every: 0, bombs: 0, burn: 15, mode: 'rise' },
+    },
   },
 };
 

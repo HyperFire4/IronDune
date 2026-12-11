@@ -3,7 +3,9 @@ import type { MapId } from '@irondune/shared';
 /** How the far scenery is shaped. */
 export type BackdropStyle = 'dunes' | 'peaks' | 'mesas' | 'islands' | 'craters' | 'city' | 'volcanic' | 'coast' | 'jungle'
   // v1.5: a frozen plain running back to icy mountains, and a city that goes on to the horizon.
-  | 'icefield' | 'metropolis';
+  | 'icefield' | 'metropolis'
+  // v2.0: sugar hills and ice-cream mountains, the arena (stands all round), a lake of lava.
+  | 'candy' | 'arena' | 'lavalake';
 /** Which 3D props are scattered around. */
 export type PropKind =
   | 'cactus' | 'shrub' | 'rock' | 'pine' | 'snowrock' | 'hoodoo' | 'boulder' | 'deadtree'
@@ -11,7 +13,11 @@ export type PropKind =
   | 'palm' | 'tombstone' | 'fern' | 'jungletree' | 'grass' | 'fence'
   | 'crate' | 'cross' | 'pumpkin' | 'bigleaf' | 'haybale'
   // v1.5
-  | 'iceblock' | 'snowpole' | 'hydrant' | 'streetlamp';
+  | 'iceblock' | 'snowpole' | 'hydrant' | 'streetlamp'
+  // v2.0
+  | 'lollipop' | 'candycane' | 'gumdrop' | 'cupcake' | 'cottontree'
+  | 'brokencolumn' | 'amphora' | 'brazier' | 'weaponrack' | 'cypress'
+  | 'obsidian' | 'emberrock';
 /** Big set pieces far behind the battlefield that give each map its character (see scenery.ts). */
 export type Landmark =
   | 'arch' | 'ruins' | 'farDunes' | 'observatory' | 'frozenFalls' | 'farPeaks' | 'spires' | 'river' | 'farMesas'
@@ -27,7 +33,13 @@ export type Landmark =
   // v1.5 Arctic Base
   | 'aurora' | 'frozenLake' | 'glacier' | 'icebergs' | 'researchStation' | 'radarDome' | 'windTurbines' | 'penguins' | 'snowTrail'
   // v1.5 City Rooftops
-  | 'cityBlocks' | 'skyscrapers' | 'neonSigns' | 'searchlights' | 'helicopter' | 'traffic' | 'nightMoon' | 'cityGlow';
+  | 'cityBlocks' | 'skyscrapers' | 'neonSigns' | 'searchlights' | 'helicopter' | 'traffic' | 'nightMoon' | 'cityGlow'
+  // v2.0 Candy Land
+  | 'rainbow' | 'candyCastle' | 'iceCreamPeaks' | 'chocolateFalls' | 'lollipopForest' | 'cottonClouds' | 'gingerVillage' | 'candyBalloons' | 'giantCanes'
+  // v2.0 Ancient Colosseum
+  | 'arenaStands' | 'velarium' | 'emperorBox' | 'arenaBanners' | 'braziers' | 'arenaStatues' | 'romanCity' | 'aqueduct' | 'eagles'
+  // v2.0 Lava Lake
+  | 'lavaFalls' | 'obsidianSpires' | 'forgeFortress' | 'dragonBones' | 'lavaGeysers' | 'brokenBridge' | 'emberSky';
 
 /**
  * The look of one map. Colours are sRGB hex. Everything here is presentation only:
@@ -84,7 +96,9 @@ export interface MapArt {
   deep: string;
   backdrop: { style: BackdropStyle; near: string; far: string; cap?: string; height: number };
   props: { kind: PropKind; weight: number }[];
-  weather: 'sand' | 'snow' | 'dust' | 'ash' | 'motes' | 'rain' | 'none';
+  weather: 'sand' | 'snow' | 'dust' | 'ash' | 'motes' | 'rain' | 'none'
+    // v2.0: candy sprinkles drifting down, rose petals thrown by the crowd.
+    | 'sprinkles' | 'petals';
   /** Set pieces in the distance. */
   landmarks: Landmark[];
   clouds: { color: string; opacity: number };
@@ -358,5 +372,73 @@ export const MAP_ART: Record<MapId, MapArt> = {
     clouds: { color: '#4a4670', opacity: 0.5 },
     dust: '#8a8790',
     rock: '#5a5a62',
+  },
+  // ---------------------------------------------------------------- v2.0
+  candy: {
+    // A sunny sugar-pink afternoon: bright blue sky fading to candy-floss pink, a rainbow, puffy clouds.
+    sky: { zenith: '#4f9df0', upper: '#9fd0ff', horizon: '#ffd2ea', sunGlow: '#fff3c8', sunAt: { x: 0.45, y: 0.3 }, cirrus: 0.25 },
+    haze: '#ffd0e6',
+    light: {
+      sun: '#fff1dc', sunIntensity: 2.9, sunDir: [-0.5, 0.68, 0.55],
+      rim: '#ffb0de', rimIntensity: 1.3,
+      skyFill: '#bcd8ff', groundFill: '#ff9fc8', fillIntensity: 1.15,
+      exposure: 1.0,
+      bloomThreshold: 1.1,
+    },
+    ground: { flat: '#ffb0cf', slope: '#ef86b2', crest: '#fff0f7', far: '#ffc4de', scorch: '#5a2e1e', detail: 'sparkle', roughness: 0.7 },
+    // A slice of layer cake: icing, strawberry, chocolate, cream, sponge, fudge.
+    strata: ['#fff3e6', '#f48fb8', '#7a3f22', '#fff8ec', '#e9c47c', '#5a2c18'],
+    deep: '#3b1b10',
+    backdrop: { style: 'candy', near: '#ffa8d2', far: '#c4b2ff', cap: '#ffffff', height: 640 },
+    props: [{ kind: 'lollipop', weight: 3 }, { kind: 'candycane', weight: 3 }, { kind: 'gumdrop', weight: 5 }, { kind: 'cupcake', weight: 3 }, { kind: 'cottontree', weight: 3 }],
+    weather: 'sprinkles',
+    landmarks: ['rainbow', 'iceCreamPeaks', 'candyCastle', 'chocolateFalls', 'cottonClouds', 'lollipopForest', 'giantCanes', 'gingerVillage', 'candyBalloons'],
+    clouds: { color: '#ffffff', opacity: 0.85 },
+    dust: '#ffd6ea',
+    rock: '#f7a6cb',
+  },
+  colosseum: {
+    // Late afternoon in the arena: deep blue sky, warm golden light, the sand glowing.
+    sky: { zenith: '#2a5488', upper: '#79a3cd', horizon: '#f6d39c', sunGlow: '#ffd690', sunAt: { x: -0.5, y: 0.2 }, cirrus: 0.45 },
+    haze: '#e8cb9e',
+    light: {
+      sun: '#ffe0b0', sunIntensity: 3.0, sunDir: [0.55, 0.6, 0.58],
+      rim: '#ffb466', rimIntensity: 1.4,
+      skyFill: '#a8c2de', groundFill: '#c08a52', fillIntensity: 1.0,
+      exposure: 1.0,
+    },
+    ground: { flat: '#dcb57c', slope: '#c39a62', crest: '#ecd2a2', far: '#d2b07e', scorch: '#3a2616', detail: 'ripple', roughness: 0.95 },
+    // Under the sand: the arena's stone floor and the cellars beneath it.
+    strata: ['#d6bf98', '#b89c74', '#e0cfae', '#9c8060', '#c9b08a', '#6f5840'],
+    deep: '#33281c',
+    backdrop: { style: 'arena', near: '#c9a875', far: '#8e9aa6', height: 520 },
+    props: [{ kind: 'brokencolumn', weight: 3 }, { kind: 'amphora', weight: 3 }, { kind: 'weaponrack', weight: 2 }, { kind: 'brazier', weight: 2 }, { kind: 'rock', weight: 2 }, { kind: 'cypress', weight: 2 }],
+    weather: 'petals',
+    landmarks: ['romanCity', 'aqueduct', 'arenaStands', 'velarium', 'emperorBox', 'arenaBanners', 'braziers', 'arenaStatues', 'eagles'],
+    clouds: { color: '#fff4e2', opacity: 0.6 },
+    dust: '#e6c690',
+    rock: '#c2ad8c',
+  },
+  lavalake: {
+    // A fire-lit dusk: near-black sky, a red horizon, the lake lighting everything from below.
+    sky: { zenith: '#0c0408', upper: '#341014', horizon: '#ff5c22', sunGlow: '#ff7a2e', sunAt: { x: 0.15, y: 0.04 }, stars: 0.2, cirrus: 0.2 },
+    haze: '#4e1e14',
+    light: {
+      sun: '#ffb37a', sunIntensity: 2.0, sunDir: [-0.5, 0.6, 0.6],
+      rim: '#ff5a1a', rimIntensity: 2.1,
+      skyFill: '#7a3a46', groundFill: '#ff6a2a', fillIntensity: 1.4,
+      exposure: 1.08,
+      bloomThreshold: 1.35,
+    },
+    ground: { flat: '#564642', slope: '#3a2e2c', crest: '#6e5a54', far: '#40322e', scorch: '#120c0a', detail: 'pebble', roughness: 0.85 },
+    strata: ['#4e403a', '#352a26', '#7a3418', '#2c2220', '#5a4840', '#201614'],
+    deep: '#0e0808',
+    backdrop: { style: 'lavalake', near: '#2c2422', far: '#3a1c1a', height: 1500 },
+    props: [{ kind: 'basalt', weight: 4 }, { kind: 'obsidian', weight: 4 }, { kind: 'emberrock', weight: 3 }, { kind: 'charred', weight: 2 }],
+    weather: 'ash',
+    landmarks: ['emberSky', 'farVolcano', 'lavaGlow', 'lavaFalls', 'forgeFortress', 'obsidianSpires', 'brokenBridge', 'dragonBones'],
+    clouds: { color: '#3a2424', opacity: 0.75 },
+    dust: '#5a4a44',
+    rock: '#3a302c',
   },
 };
